@@ -7,7 +7,7 @@ Frontend statik HTML + Supabase Auth/Postgres. Repository nuk është hosting i 
    ```sh
    git add . && git commit -m "NexaHR: initial release" && git push -u origin main
    ```
-3. **Variablat**: GitHub → Settings → Secrets and variables → Actions → **Variables**. Shto `SUPABASE_URL` (Project URL e Lala pa `/` në fund) dhe `SUPABASE_PUBLISHABLE_KEY` (vetëm çelësi i Lala me prefiks `sb_publishable_`). Të dyja shpërndahen publikisht në frontend; **mos përdor** fjalëkalim DB, token GitHub, `service_role` ose `sb_secret_`.
+3. **Konfigurimi publik**: workflow `Publish NexaHR` përdor URL-në dhe publishable key të projektit Lala të vendosura te `.github/workflows/pages.yml`. Këto vlera futen në frontend dhe janë publike; **mos përdor** fjalëkalim DB, token GitHub, `service_role` ose `sb_secret_`.
 4. **Hostimi**: Settings → Pages → Source: **GitHub Actions** nëse plani i repos e lejon. Pastaj Actions → **Publish NexaHR → Run workflow** në `main`. Adresa e konfirmuar del në rezultat të deploy-it. Nëse Pages nuk ofrohet për repo private, mos e bëj publike vetëm për këtë arsye; përdor një host statik të autorizuar (build: `npm ci && npm run build`; publiko vetëm `index.html`). Mos ekspozo folderin e punës. Privatësia e repos nuk e bën faqen automatikisht private.
 5. **Verifikimi**: pas deploy-it hap URL-në e deployment-it me `/#puna-ime`, vendos URL-në e duhur te Supabase Auth → URL Configuration për linket e ftesave/rikuperimit dhe provo me llogari testuese të autorizuara. Login pa anëtarësi nuk jep të drejta. Testo izolimin mes njësive para përdorimit institucional.
 
