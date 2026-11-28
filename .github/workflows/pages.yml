@@ -18,10 +18,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      # Uses the public Nexa project configuration from scripts/config.cjs.
       - run: npm run build
-        env:
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
       - run: mkdir site && cp index.html site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
