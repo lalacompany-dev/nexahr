@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "build": "tailwindcss -i src/style.css --content './src/*.{html,js}' -o /tmp/nexa.css --minify && node src/build.cjs",
+    "build": "node scripts/build.cjs",
     "start": "node serve.cjs"
   },
   "keywords": [],
