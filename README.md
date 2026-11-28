@@ -4,9 +4,9 @@ NexaHR është një aplikacion statik HTML/JavaScript me Supabase Auth dhe Postg
 
 ## Gjendja e integrimit cloud
 
-Ky branch lidhet me projektin Supabase **Nexa** (`nwnnvsodfyviegoymazi`). Skema bazë përmban të dhëna HR ekzistuese; migrimi i hapësirës së përbashkët `supabase/migrations/20261128212000_workspace_sync.sql` është ende **draft dhe nuk është aplikuar**. Pa të, pjesa e re e hapësirës HR nuk është gati për përdorim online.
+Ky branch lidhet me projektin Supabase **Nexa** (`nwnnvsodfyviegoymazi`). Migrimi `supabase/migrations/20261128235559_nexahr_workspace_sync_20261128212000.sql` u aplikua në projektin live me kërkesën tënde. Funksioni `public.nexahr_workspace_load_v1()` dhe tabela e përbashkët u verifikuan pas aplikimit; PostgREST u njoftua të rifreskojë schema cache.
 
-**Mos apliko migrime, mos bëj reset dhe mos publiko aplikacionin** derisa administratori i projektit të verifikojë në Supabase Dashboard planin, PITR/backup-et, timestamp-in e restore point-it më të fundit dhe retention-in. Pastaj duhen rishikuar migrimi, kufizimet e lejeve, grants/RLS, Storage dhe Realtime kundrejt skemës live. Verifikimi i backup/PITR nuk është i disponueshëm përmes connector-it.
+**Backup/PITR, restore point dhe retention nuk u verifikuan përmes connector-it.** Rishikimi i plotë i grants/RLS, Storage, Realtime dhe testet live me role të ndara mbeten të hapura. Mos apliko migrime të tjera ose mos bëj reset derisa administratori të verifikojë backup/PITR dhe të përfundojë testet e pranimit.
 
 `supabase/migrations/20261120000100_nexahr.sql` është migrim lokal i vjetër për tabela/funksione portali. Prania e tij në repository nuk provon se objektet ekzistojnë në projektin live; mos e ekzekuto pa verifikim të veçantë. Nuk fshihen apo kopjohen të dhëna ekzistuese nga këto udhëzime. Për kufijtë dhe kriteret e pranimit të portalit aktual, shih `Portali-Puna-ime.md`.
 
@@ -25,4 +25,4 @@ Konfigurimi i browser-it përdor vetëm Supabase URL dhe publishable key; mos p�
 
 ## Publikimi
 
-Nuk është kryer deploy nga ky branch. Mos nis workflow-n e publikimit derisa verifikimi i backup-it, rishikimi i skemës/RLS dhe testet e autentikimit/izolimit të jenë kaluar. Ndiq kufizimet e branch-it aktiv në GitHub/Arena; mos e riemërto branch-in dhe mos publiko një database reset.
+GitHub Pages u publikua nga ky branch me workflow manuali; build-i i fundit i suksesshëm ishte commit `f819402` (run `46200978799`). Përditësime të tjera publike duhet të presin verifikimin e backup/PITR dhe testet live të autentikimit/izolimit. Ndiq kufizimet e branch-it aktiv në GitHub/Arena; mos e riemërto branch-in dhe mos publiko një database reset.

@@ -1,6 +1,7 @@
 -- Additive shared-state and role-management layer for the imported NexaHR modules.
 -- No existing tables, users, or storage objects are deleted or reset.
--- Do not apply until Supabase-managed backup/PITR coverage and restore point are verified.
+-- Applied to live project Nexa as version 20261128235559 after explicit user authorization.
+-- Backup/PITR was not independently verified; verify it before applying to another target.
 BEGIN;
 
 -- Reuse the live `vacation` value for annual leave and add an explicit `unpaid` category; never conflate them.
@@ -599,19 +600,44 @@ BEGIN
     EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.leave_requests';
   END IF;
 
-  IF EXISTS (SELECT 1 FROM pg_catalog.pg_publication WHERE pubname = 'supabase_realtime') THEN
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'employees') THEN
-      EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.employees';
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'attendance_entries') THEN
-      EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.attendance_entries';
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'employee_documents') THEN
-      EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.employee_documents';
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'payslips') THEN
-      EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.payslips';
-    END IF;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_publication WHERE pubname = 'supabase_realtime')
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_publication_tables
+       WHERE pubname = 'supabase_realtime'
+         AND schemaname = 'public'
+         AND tablename = 'employees'
+     ) THEN
+    EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.employees';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_publication WHERE pubname = 'supabase_realtime')
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_publication_tables
+       WHERE pubname = 'supabase_realtime'
+         AND schemaname = 'public'
+         AND tablename = 'attendance_entries'
+     ) THEN
+    EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.attendance_entries';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_publication WHERE pubname = 'supabase_realtime')
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_publication_tables
+       WHERE pubname = 'supabase_realtime'
+         AND schemaname = 'public'
+         AND tablename = 'employee_documents'
+     ) THEN
+    EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.employee_documents';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_publication WHERE pubname = 'supabase_realtime')
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_publication_tables
+       WHERE pubname = 'supabase_realtime'
+         AND schemaname = 'public'
+         AND tablename = 'payslips'
+     ) THEN
+    EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.payslips';
   END IF;
 END;
 $$;
