@@ -6,6 +6,8 @@ node_modules/
 supabase/.temp/
 site/
 uploads/
+raporte/*.pdf
+raporte/*.xlsx
 playwright-report/
 test-results/
 __pycache__/
