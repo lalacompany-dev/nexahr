@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+*.pem
+*.key
+supabase/.temp/
+index.html
+site/
+uploads/
+raporte/
+playwright-report/
+test-results/
+__pycache__/
+.DS_Store
