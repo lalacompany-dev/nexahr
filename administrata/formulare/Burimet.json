@@ -1,0 +1,37 @@
+[
+  {
+    "title": "Jetëshkrimi standard",
+    "file": "CV-standard.docx",
+    "url": "https://dap.gov.al/media/bynfu30n/0b18df51-3452-4643-b3eb-64c0825ce769.doc",
+    "note": "Konvertuar nga DOC në DOCX për redaktim.",
+    "sha256": "83ec7713f6a7ccc388aad1d5172e04729edecaeb8d0c31c6ed8fffb1a9d83acf"
+  },
+  {
+    "title": "Vlerësimi i punës · Lidhja 2",
+    "file": "Vleresim-pune-Lidhja-2.docx",
+    "url": "https://dap.gov.al/media/jrbfprlb/e05869e2-980c-4c55-a386-be67b7eced9f.doc",
+    "note": "Kategoria ekzekutive, e ulët dhe e mesme drejtuese. Konvertuar nga DOC.",
+    "sha256": "8de30ad6f845648f8188910ab5761edc2cb35dc9cf792ca482d8836606b204a0"
+  },
+  {
+    "title": "Vetëdeklarimi i gjendjes gjyqësore",
+    "file": "Gjendja-gjyqesore.pdf",
+    "url": "https://dap.gov.al/media/nh0frlpt/cc295c53-9363-48b6-a806-bf0784f65cb6.pdf",
+    "note": "Kopje e pandryshuar e formularit PDF.",
+    "sha256": "b897539c18a96421e1ff71e85fa768e10ad9a0e7d2af4beb1012462714cf1546"
+  },
+  {
+    "title": "Vetëdeklarimi për dekriminalizimin",
+    "file": "Vetedeklarim-dekriminalizimi.docx",
+    "url": "https://dap.gov.al/media/dwgmi5ia/1bf0fc2e-632f-4b12-af8e-f6ddaced80b7.docx",
+    "note": "Plotësohet nga vetë deklaruesi. Nuk parazgjidhet asnjë përgjigje.",
+    "sha256": "47ef6c6cb939267caf355c24b5b16d7b61221b4927c7ae718fa9d70575db133d"
+  },
+  {
+    "title": "Dokumenti shoqërues i vetëdeklarimit",
+    "file": "Dokument-shoqerues.pdf",
+    "url": "https://dap.gov.al/media/ruxneuz3/1f0ac0f8-69cb-40cd-9e09-8ae2a9621dff.pdf",
+    "note": "Dokumenti shoqërues i publikuar me formularin e dekriminalizimit.",
+    "sha256": "61bb7263ea20e6359f92ec70d2aee433a743cb81b9cdbfd80101c19d72570997"
+  }
+]

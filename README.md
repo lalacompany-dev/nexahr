@@ -1,43 +1,28 @@
 # NexaHR
 
-NexaHR është një hapësirë HR në shqip, e ndërtuar sipas prototipit **“NexaHR — Paneli Kryesor”**. Aplikacioni përdor Supabase Auth, Postgres RLS dhe Storage privat; nuk i ruan ndryshimet e prodhimit në `localStorage` ose IndexedDB.
+NexaHR është një aplikacion statik HTML/JavaScript me Supabase Auth dhe Postgres. Ndrysho skedarët te `src/`; `npm run build` gjeneron `index.html`. Për server lokal: `npm start` dhe hap `http://localhost:3000`.
 
-## Funksionalitetet
+## Gjendja e integrimit cloud
 
-- Paneli kryesor me katër tregues HR, prezencën mujore, aktivitetet e fundit dhe portalin e vetëshërbimit.
-- Drejtoria e punonjësve me regjistrin, dokumentet private dhe CV-të e aplikuara.
-- Kërkesa për leje, bilanci vjetor, miratimi/refuzimi dhe regjistrimi i hyrje-daljeve.
-- Rekrutimi me pozicione, faza aplikimi dhe rrjedhë punësimi që krijon dosjen e punonjësit.
-- Listëpagesa për periudhë, me ruajtje në databazë, hyrje të kufizuar për punonjësin dhe fletëpagesë të printueshme/PDF.
-- Raporte HR dhe eksport CSV nga të dhënat aktuale.
-- RLS për rolet `admin`, `hr`, `manager`, `employee`; dokumentet dhe CV-të ruhen në bucket privat PDF.
+Ky branch lidhet me projektin Supabase **Nexa** (`nwnnvsodfyviegoymazi`). Skema bazë përmban të dhëna HR ekzistuese; migrimi i hapësirës së përbashkët `supabase/migrations/20261128212000_workspace_sync.sql` është ende **draft dhe nuk është aplikuar**. Pa të, pjesa e re e hapësirës HR nuk është gati për përdorim online.
 
-## Zhvillimi lokal
+**Mos apliko migrime, mos bëj reset dhe mos publiko aplikacionin** derisa administratori i projektit të verifikojë në Supabase Dashboard planin, PITR/backup-et, timestamp-in e restore point-it më të fundit dhe retention-in. Pastaj duhen rishikuar migrimi, kufizimet e lejeve, grants/RLS, Storage dhe Realtime kundrejt skemës live. Verifikimi i backup/PITR nuk është i disponueshëm përmes connector-it.
 
-```bash
-npm install
-cp .env.example .env.local
-# Vendos URL-në e Nexa dhe publishable key në .env.local
-npm run dev
-```
+`supabase/migrations/20261120000100_nexahr.sql` është migrim lokal i vjetër për tabela/funksione portali. Prania e tij në repository nuk provon se objektet ekzistojnë në projektin live; mos e ekzekuto pa verifikim të veçantë. Nuk fshihen apo kopjohen të dhëna ekzistuese nga këto udhëzime. Për kufijtë dhe kriteret e pranimit të portalit aktual, shih `Portali-Puna-ime.md`.
 
-Aplikacioni përdor vetëm `VITE_SUPABASE_URL` dhe `VITE_SUPABASE_PUBLISHABLE_KEY` në browser. **Mos vendos kurrë service-role/secret key në frontend ose në Git.**
+Deri në përfundimin e rishikimit dhe testeve të pranimit, trajto të dhënat e moduleve si **mjedis demonstrues** dhe mos vendos të dhëna reale konfidenciale.
 
-## Supabase
+## Zhvillim dhe verifikim
 
-Migrimet ndodhen te `supabase/migrations/` dhe janë aplikuar në projektin Nexa (`nwnnvsodfyviegoymazi`):
+- Node.js 22 rekomandohet.
+- `npm ci`
+- `npm run build`
+- `npm run test:cloud` — teste Playwright me API të simuluara për hyrjen, kufizimin e leximit te llogaria, portalin e punonjësit/RPC-në e lejes dhe dështim-riprova të ruajtjes së një skede HR. Kërkon Chromium (`npx playwright install chromium`; mund të caktohet `PLAYWRIGHT_EXECUTABLE_PATH`). Testet **nuk** vërtetojnë migrimin, RLS ose sjelljen e projektit live.
+- Sintaksa e skripteve mund të kontrollohet me `node --check`.
+- Testet e tjera në `tests/` ende presin rrjedhën e vjetër lokale dhe nuk janë provë pranimi për integrimin cloud.
 
-- `20261128170000_initial_nexahr_schema.sql`
-- `20261128170500_first_account_admin.sql`
-- `20261128195000_prototype_modules.sql`
-- `20261128200500_prototype_records_and_storage.sql`
-
-Konfirmimi i emailit është aktiv. Për email të besueshëm për përdoruesit publikë, konfiguro SMTP-në e organizatës në Supabase.
-
-Regjistro administratorin e kompanisë së pari, përpara se të ndash URL-në publike. Vetëm llogaria e parë merr rolin `admin`; përdoruesit pasues nisin si `employee`. Administratori mund të ndryshojë rolet në Drejtorinë e Punonjësve.
+Konfigurimi i browser-it përdor vetëm Supabase URL dhe publishable key; mos përdor kurrë çelës `service_role`, `sb_secret_`, fjalëkalim DB apo token GitHub në frontend.
 
 ## Publikimi
 
-GitHub Pages publikohet te <https://lalacompany-dev.github.io/nexahr/> nga workflow-i `.github/workflows/deploy-pages.yml`, i lidhur me branch-in aktual të Arena-s. Pas një push-i, kontrollo **Actions → Publish NexaHR** për rezultatin e build-it dhe deploy-it.
-
-Në Supabase Authentication → URL Configuration janë lejuar URL-ja publike, `localhost:5173`/`4173` dhe preview-të `*.e2b.app`.
+Nuk është kryer deploy nga ky branch. Mos nis workflow-n e publikimit derisa verifikimi i backup-it, rishikimi i skemës/RLS dhe testet e autentikimit/izolimit të jenë kaluar. Ndiq kufizimet e branch-it aktiv në GitHub/Arena; mos e riemërto branch-in dhe mos publiko një database reset.
