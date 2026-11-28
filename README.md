@@ -1,15 +1,16 @@
 # NexaHR
 
-NexaHR është një aplikacion HR i lehtë për ekipet: drejtoria e punonjësve, departamentet, kërkesat për leje, regjistrimi i pranisë dhe njoftimet e brendshme. Ndërfaqja është në shqip dhe të dhënat ruhen në Supabase.
+NexaHR është një hapësirë HR në shqip, e ndërtuar sipas prototipit **“NexaHR — Paneli Kryesor”**. Aplikacioni përdor Supabase Auth, Postgres RLS dhe Storage privat; nuk i ruan ndryshimet e prodhimit në `localStorage` ose IndexedDB.
 
 ## Funksionalitetet
 
-- Regjistrim dhe hyrje me email/fjalëkalim, rivendosje fjalëkalimi dhe sesion të ruajtur.
-- Llogaria e parë bëhet administratore; llogaritë pasuese nisin si punonjës.
-- Role `admin`, `hr`, `manager` dhe `employee`; vetëm administratori ndryshon rolet.
-- Drejtori punonjësish, departamente, kërkesa për leje dhe miratim/refuzim nga HR/admin.
-- Regjistrim hyrje/dalje për praninë dhe njoftime për ekipin.
-- RLS në Supabase: punonjësit shohin vetëm të dhënat e tyre; HR/admin kanë akses të menaxhimit.
+- Paneli kryesor me katër tregues HR, prezencën mujore, aktivitetet e fundit dhe portalin e vetëshërbimit.
+- Drejtoria e punonjësve me regjistrin, dokumentet private dhe CV-të e aplikuara.
+- Kërkesa për leje, bilanci vjetor, miratimi/refuzimi dhe regjistrimi i hyrje-daljeve.
+- Rekrutimi me pozicione, faza aplikimi dhe rrjedhë punësimi që krijon dosjen e punonjësit.
+- Listëpagesa për periudhë, me ruajtje në databazë, hyrje të kufizuar për punonjësin dhe fletëpagesë të printueshme/PDF.
+- Raporte HR dhe eksport CSV nga të dhënat aktuale.
+- RLS për rolet `admin`, `hr`, `manager`, `employee`; dokumentet dhe CV-të ruhen në bucket privat PDF.
 
 ## Zhvillimi lokal
 
@@ -24,23 +25,19 @@ Aplikacioni përdor vetëm `VITE_SUPABASE_URL` dhe `VITE_SUPABASE_PUBLISHABLE_KE
 
 ## Supabase
 
-Skema ndodhet te `supabase/migrations/`. Migrimet fillestare janë aplikuar në projektin Nexa:
+Migrimet ndodhen te `supabase/migrations/` dhe janë aplikuar në projektin Nexa (`nwnnvsodfyviegoymazi`):
 
 - `20261128170000_initial_nexahr_schema.sql`
 - `20261128170500_first_account_admin.sql`
+- `20261128195000_prototype_modules.sql`
+- `20261128200500_prototype_records_and_storage.sql`
 
-Për projekte të tjera, apliko migrimet sipas rendit me Supabase CLI ose SQL Editor. Konfirmimi i emailit është aktiv; për email të besueshëm për përdoruesit publikë konfiguro SMTP të organizatës në Supabase.
+Konfirmimi i emailit është aktiv. Për email të besueshëm për përdoruesit publikë, konfiguro SMTP-në e organizatës në Supabase.
+
+Regjistro administratorin e kompanisë së pari, përpara se të ndash URL-në publike. Vetëm llogaria e parë merr rolin `admin`; përdoruesit pasues nisin si `employee`. Administratori mund të ndryshojë rolet në Drejtorinë e Punonjësve.
 
 ## Publikimi
 
-Workflow-i i GitHub Pages është gati për URL-në:
+GitHub Pages publikohet te <https://lalacompany-dev.github.io/nexahr/> nga workflow-i `.github/workflows/deploy-pages.yml`, i lidhur me branch-in aktual të Arena-s. Pas një push-i, kontrollo **Actions → Publish NexaHR** për rezultatin e build-it dhe deploy-it.
 
-`https://lalacompany-dev.github.io/nexahr/`
-
-Për ta aktivizuar për herë të parë, administratori i repository-t duhet të hapë **Settings → Pages** dhe të zgjedhë **GitHub Actions** si burim publikimi. Arena GitHub integration nuk kishte leje për ta ndryshuar këtë setting (HTTP 403), prandaj workflow-i nuk mund të bëjë publikimin e parë derisa Pages të aktivizohet nga administratori. Pas aktivizimit, workflow-i nis me një `push` në branch-in aktual ose manualisht nga **Actions → Publish NexaHR**.
-
-Për login, konfirmim emaili dhe rikuperim fjalëkalimi, URL-ja është e lejuar në Supabase **Authentication → URL Configuration**. Për zhvillim lokal lejo edhe `http://localhost:5173/**`; Preview URL-të Arena përdorin `https://*.e2b.app/**`.
-
-### Bootstrap i administratorit
-
-Regjistro administratorin e kompanisë së pari, përpara se të ndash URL-në publike. Vetëm llogaria e parë merr rolin `admin`; përdoruesit pasues marrin rolin `employee`. Pas hyrjes, administratori mund të ndryshojë rolet nga faqja **Ekipi**.
+Në Supabase Authentication → URL Configuration janë lejuar URL-ja publike, `localhost:5173`/`4173` dhe preview-të `*.e2b.app`.

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import PrototypeOverviewPage from './PrototypeOverview';
+import PrototypeDirectoryPage from './PrototypeDirectoryPage';
+import { PayrollPage, RecruitmentPage, ReportsPage } from './PrototypeModules';
 import {
   Activity,
-  ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  BarChart3,
   Bell,
   BriefcaseBusiness,
   Building2,
@@ -17,7 +20,6 @@ import {
   Clock3,
   FileText,
   Filter,
-  HeartHandshake,
   LayoutDashboard,
   LoaderCircle,
   LogOut,
@@ -32,6 +34,8 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Upload,
+  Wallet,
   Users,
   UserRoundPlus,
   X,
@@ -43,16 +47,25 @@ import type {
   AttendanceEntry,
   Department,
   Employee,
+  EmployeeDocument,
+  EmployeeDocumentDraft,
+  ApplicationDraft,
+  JobApplication,
+  JobDraft,
+  JobOpening,
   LeaveCategory,
   LeaveRequest,
+  Payslip,
+  PayslipDraft,
   Profile,
   UserRole,
   WorkspaceSettings,
 } from './types';
 
-type PageKey = 'overview' | 'employees' | 'leave' | 'attendance' | 'departments' | 'announcements' | 'settings';
+type PageKey = 'overview' | 'employees' | 'leave' | 'attendance' | 'recruitment' | 'payroll' | 'reports' | 'departments' | 'announcements' | 'settings';
 type ToastData = { kind: 'success' | 'error' | 'info'; message: string } | null;
-type ModalKey = 'employee' | 'leave' | 'department' | 'announcement' | null;
+type ModalKey = 'employee' | 'leave' | 'department' | 'announcement' | 'document' | 'application' | 'job' | 'payslip' | null;
+type DirectoryTab = 'employees' | 'documents' | 'cvs';
 
 type WorkspaceData = {
   employees: Employee[];
@@ -60,12 +73,17 @@ type WorkspaceData = {
   leaveRequests: LeaveRequest[];
   attendance: AttendanceEntry[];
   announcements: Announcement[];
+  documents: EmployeeDocument[];
+  jobOpenings: JobOpening[];
+  applications: JobApplication[];
+  payslips: Payslip[];
   profiles: Profile[];
   settings: WorkspaceSettings | null;
 };
 
 const emptyWorkspace: WorkspaceData = {
-  employees: [], departments: [], leaveRequests: [], attendance: [], announcements: [], profiles: [], settings: null,
+  employees: [], departments: [], leaveRequests: [], attendance: [], announcements: [],
+  documents: [], jobOpenings: [], applications: [], payslips: [], profiles: [], settings: null,
 };
 
 const roleLabels: Record<UserRole, string> = {
@@ -92,7 +110,14 @@ const statusLabels: Record<string, string> = {
   rejected: 'Refuzuar',
 };
 
-const departmentPalette = ['#c7f36b', '#c8bdff', '#ffc8a6', '#9de4e2', '#ffd981', '#f6bfd7'];
+const applicationStatusLabels: Record<string, string> = {
+  new: 'E re', review: 'Në shqyrtim', interview: 'Intervistë', hired: 'Punësuar', rejected: 'Refuzuar',
+};
+const documentCategoryLabels: Record<string, string> = {
+  contract: 'Kontratë', certificate: 'Certifikatë', identity: 'Dokument identifikimi', other: 'Tjetër', cv: 'CV', payslip: 'Fletëpagë',
+};
+const applicationStatusOrder: JobApplication['status'][] = ['new', 'review', 'interview', 'hired', 'rejected'];
+const departmentPalette = ['#4a80d3', '#8a6fbd', '#4c9c88', '#d49b47', '#c17c85', '#527f9d'];
 
 function initials(name: string) {
   return name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'NX';
@@ -120,8 +145,42 @@ function localToday() {
   }).format(new Date());
 }
 
+function countWorkdays(startDate: string, endDate: string) {
+  const start = new Date(`${startDate}T12:00:00`);
+  const end = new Date(`${endDate}T12:00:00`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return 0;
+  let count = 0;
+  for (const day = new Date(start); day <= end; day.setDate(day.getDate() + 1)) {
+    if (day.getDay() !== 0 && day.getDay() !== 6) count += 1;
+  }
+  return count;
+}
+
 function authRedirectUrl() {
   return new URL(import.meta.env.BASE_URL, window.location.origin).toString();
+}
+
+function money(value: number, currency = 'ALL') {
+  return `${new Intl.NumberFormat('sq-AL', { maximumFractionDigits: 0 }).format(Number(value) || 0)} ${currency}`;
+}
+
+function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
+  const quote = (value: string | number) => {
+    const text = String(value ?? '');
+    const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const body = [headers, ...rows].map((row) => row.map(quote).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob(['\ufeff', body], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character);
 }
 
 function getEmployeeProfile(employee: Employee, profiles: Profile[]) {
@@ -140,6 +199,8 @@ function App() {
   const [modal, setModal] = useState<ModalKey>(null);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [editingDepartment, setEditingDepartment] = useState<Department | null>(null);
+  const [editingJob, setEditingJob] = useState<JobOpening | null>(null);
+  const [directoryTab, setDirectoryTab] = useState<DirectoryTab>('employees');
   const [mobileNav, setMobileNav] = useState(false);
   const [working, setWorking] = useState(false);
   const [searchValue, setSearchValue] = useState('');
@@ -180,14 +241,18 @@ function App() {
     if (!supabase) return;
     const requestId = ++loadRequest.current;
     setDataLoading(true);
-    const [profileResult, employeeResult, departmentResult, leaveResult, attendanceResult, announcementResult, settingsResult] = await Promise.all([
+    const [profileResult, employeeResult, departmentResult, leaveResult, attendanceResult, announcementResult, settingsResult, documentResult, openingResult, applicationResult, payslipResult] = await Promise.all([
       supabase.from('profiles').select('id,email,full_name,role,created_at').order('full_name'),
       supabase.from('employees').select('*').order('created_at', { ascending: false }),
       supabase.from('departments').select('*').order('name'),
       supabase.from('leave_requests').select('*').order('created_at', { ascending: false }),
-      supabase.from('attendance_entries').select('*').order('work_date', { ascending: false }).limit(100),
+      supabase.from('attendance_entries').select('*').order('work_date', { ascending: false }).limit(500),
       supabase.from('announcements').select('*').order('created_at', { ascending: false }).limit(20),
       supabase.from('workspace_settings').select('*').eq('id', true).maybeSingle(),
+      supabase.from('employee_documents').select('*').order('created_at', { ascending: false }),
+      supabase.from('job_openings').select('*').order('created_at', { ascending: false }),
+      supabase.from('job_applications').select('*').order('applied_at', { ascending: false }),
+      supabase.from('payslips').select('*').order('period_year', { ascending: false }).order('period_month', { ascending: false }),
     ]);
     if (requestId !== loadRequest.current) return;
 
@@ -207,10 +272,14 @@ function App() {
       leaveRequests: (leaveResult.data ?? []) as LeaveRequest[],
       attendance: (attendanceResult.data ?? []) as AttendanceEntry[],
       announcements: (announcementResult.data ?? []) as Announcement[],
+      documents: (documentResult.data ?? []) as EmployeeDocument[],
+      jobOpenings: (openingResult.data ?? []) as JobOpening[],
+      applications: (applicationResult.data ?? []) as JobApplication[],
+      payslips: (payslipResult.data ?? []) as Payslip[],
       settings: (settingsResult.data ?? null) as WorkspaceSettings | null,
     });
 
-    const firstError = [profileResult.error, employeeResult.error, departmentResult.error, leaveResult.error, attendanceResult.error, announcementResult.error, settingsResult.error].find(Boolean);
+    const firstError = [profileResult.error, employeeResult.error, departmentResult.error, leaveResult.error, attendanceResult.error, announcementResult.error, settingsResult.error, documentResult.error, openingResult.error, applicationResult.error, payslipResult.error].find(Boolean);
     if (firstError) {
       console.error('NexaHR data load error:', firstError);
       notify('error', 'Disa të dhëna nuk u ngarkuan. Kontrollo migrimin dhe politikat në Supabase.');
@@ -270,6 +339,7 @@ function App() {
       location: values.location.trim(),
       phone: values.phone.trim(),
       start_date: values.start_date,
+      annual_leave_days: Number(values.annual_leave_days),
     };
     await runMutation(
       () => editingEmployee
@@ -290,14 +360,31 @@ function App() {
     );
   }
 
+  async function saveJob(values: JobDraft) {
+    if (!supabase || !session) return;
+    const payload = {
+      title: values.title.trim(),
+      department_id: values.department_id || null,
+      location: values.location.trim(),
+      employment_type: values.employment_type,
+      description: values.description.trim(),
+      status: values.status,
+    };
+    const saved = await runMutation(
+      () => editingJob
+        ? supabase!.from('job_openings').update(payload).eq('id', editingJob.id)
+        : supabase!.from('job_openings').insert({ ...payload, created_by: session.user.id }),
+      editingJob ? 'Pozicioni u përditësua.' : 'Pozicioni i ri u publikua.',
+    );
+    if (saved) setEditingJob(null);
+  }
+
   async function createLeave(values: LeaveDraft) {
     if (!supabase || !ownEmployee) {
       notify('error', 'Nuk u gjet profili yt i punës. Kontakto administratorin.');
       return;
     }
-    const start = new Date(`${values.start_date}T12:00:00`);
-    const end = new Date(`${values.end_date}T12:00:00`);
-    const days = Math.floor((end.getTime() - start.getTime()) / 86400000) + 1;
+    const days = countWorkdays(values.start_date, values.end_date);
     if (days < 1) {
       notify('error', 'Data e përfundimit duhet të jetë pas datës së fillimit.');
       return;
@@ -318,6 +405,20 @@ function App() {
 
   async function reviewLeave(request: LeaveRequest, status: 'approved' | 'rejected') {
     if (!supabase || !session) return;
+    if (status === 'approved' && request.category === 'vacation') {
+      const employee = data.employees.find((item) => item.id === request.employee_id);
+      if (employee) {
+        const year = request.start_date.slice(0, 4);
+        const alreadyApproved = data.leaveRequests
+          .filter((item) => item.id !== request.id && item.employee_id === employee.id && item.category === 'vacation' && item.status === 'approved' && item.start_date.slice(0, 4) === year)
+          .reduce((sum, item) => sum + Number(item.days), 0);
+        const available = Math.max(0, Number(employee.annual_leave_days ?? 18) - alreadyApproved);
+        if (Number(request.days) > available) {
+          notify('error', `${fullName(employee)} ka vetëm ${available} ditë leje vjetore të mbetura.`);
+          return;
+        }
+      }
+    }
     await runMutation(
       () => supabase!.from('leave_requests').update({
         status,
@@ -335,6 +436,191 @@ function App() {
         title: values.title.trim(), body: values.body.trim(), created_by: session.user.id,
       }),
       'Njoftimi u publikua.',
+    );
+  }
+
+  async function createEmployeeDocument(values: EmployeeDocumentDraft) {
+    if (!supabase || !session) return;
+    const validPdf = (values.file.type === 'application/pdf' || values.file.name.toLowerCase().endsWith('.pdf'))
+      && values.file.size <= 5 * 1024 * 1024
+      && (await values.file.slice(0, 5).text()).startsWith('%PDF-');
+    if (!validPdf) {
+      notify('error', 'Ngarko një PDF të vlefshëm me madhësi deri në 5 MB.');
+      return;
+    }
+    const safeName = values.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const storagePath = `${values.employee_id}/${crypto.randomUUID()}-${safeName}`;
+    await runMutation(async () => {
+      const upload = await supabase!.storage.from('nexahr-hr-files').upload(storagePath, values.file, { contentType: 'application/pdf', upsert: false });
+      if (upload.error) return { error: upload.error };
+      const result = await supabase!.from('employee_documents').insert({
+        employee_id: values.employee_id,
+        title: values.title.trim(),
+        category: values.category,
+        file_name: values.file.name,
+        storage_path: storagePath,
+        expiry_date: values.expiry_date || null,
+        uploaded_by: session.user.id,
+      });
+      if (result.error) await supabase!.storage.from('nexahr-hr-files').remove([storagePath]);
+      return result;
+    }, 'Dokumenti u ruajt në dosjen e punonjësit.');
+  }
+
+  async function createApplication(values: ApplicationDraft) {
+    if (!supabase || !session) return;
+    const validPdf = (values.file.type === 'application/pdf' || values.file.name.toLowerCase().endsWith('.pdf'))
+      && values.file.size <= 5 * 1024 * 1024
+      && (await values.file.slice(0, 5).text()).startsWith('%PDF-');
+    if (!validPdf) {
+      notify('error', 'Ngarko CV-në si PDF deri në 5 MB.');
+      return;
+    }
+    const safeName = values.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const resumePath = `applications/${crypto.randomUUID()}/${safeName}`;
+    await runMutation(async () => {
+      const upload = await supabase!.storage.from('nexahr-hr-files').upload(resumePath, values.file, { contentType: 'application/pdf', upsert: false });
+      if (upload.error) return { error: upload.error };
+      const result = await supabase!.from('job_applications').insert({
+        job_id: values.job_id,
+        candidate_name: values.candidate_name.trim(),
+        candidate_email: values.candidate_email.trim().toLowerCase(),
+        candidate_phone: values.candidate_phone.trim(),
+        notes: values.notes.trim(),
+        status: 'new',
+        resume_path: resumePath,
+        resume_name: values.file.name,
+      });
+      if (result.error) await supabase!.storage.from('nexahr-hr-files').remove([resumePath]);
+      return result;
+    }, 'Aplikimi dhe CV-ja u ruajtën.');
+  }
+
+  async function changeApplicationStatus(application: JobApplication, status: JobApplication['status']) {
+    if (!supabase) return;
+    if (status === 'hired') {
+      await hireCandidate(application);
+      return;
+    }
+    await runMutation(
+      () => supabase!.from('job_applications').update({ status }).eq('id', application.id),
+      'Faza e aplikimit u përditësua.',
+    );
+  }
+
+  async function hireCandidate(application: JobApplication) {
+    if (!supabase || !session || application.status === 'hired') return;
+    const opening = data.jobOpenings.find((item) => item.id === application.job_id);
+    if (!opening) {
+      notify('error', 'Pozicioni i aplikimit nuk ekziston më.');
+      return;
+    }
+    if (!window.confirm(`Të punësohet ${application.candidate_name} dhe të krijohet dosja e punonjësit?`)) return;
+    setWorking(true);
+    let newEmployeeId: string | null = null;
+    let createdDocumentId: string | null = null;
+    try {
+      const { data: existing, error: lookupError } = await supabase.from('employees')
+        .select('id').eq('work_email', application.candidate_email.toLowerCase()).maybeSingle();
+      if (lookupError) throw lookupError;
+      let employeeId = existing?.id as string | undefined;
+      if (!employeeId) {
+        const nameParts = application.candidate_name.trim().split(/\s+/);
+        const { data: created, error: insertError } = await supabase.from('employees').insert({
+          first_name: nameParts.shift() || application.candidate_name,
+          last_name: nameParts.join(' '),
+          work_email: application.candidate_email.toLowerCase(),
+          phone: application.candidate_phone,
+          job_title: opening.title,
+          department_id: opening.department_id,
+          employment_type: opening.employment_type,
+          location: opening.location,
+          status: 'active',
+          start_date: localToday(),
+        }).select('id').single();
+        if (insertError) throw insertError;
+        employeeId = created.id;
+        newEmployeeId = created.id;
+      }
+      if (application.resume_path) {
+        const { data: document, error: documentError } = await supabase.from('employee_documents').insert({
+          employee_id: employeeId,
+          title: `CV — ${application.candidate_name}`,
+          category: 'cv',
+          file_name: application.resume_name || 'CV.pdf',
+          storage_path: application.resume_path,
+          uploaded_by: session.user.id,
+        }).select('id').single();
+        if (documentError) throw documentError;
+        createdDocumentId = document.id;
+      }
+      const { error: applicationError } = await supabase.from('job_applications').update({
+        status: 'hired', hired_employee_id: employeeId,
+      }).eq('id', application.id);
+      if (applicationError) throw applicationError;
+      notify('success', 'Kandidati u punësua dhe CV-ja u transferua në dosjen e tij.');
+      setPage('employees');
+      setDirectoryTab('employees');
+      refresh();
+    } catch (error) {
+      if (createdDocumentId) await supabase.from('employee_documents').delete().eq('id', createdDocumentId);
+      if (newEmployeeId) await supabase.from('employees').delete().eq('id', newEmployeeId);
+      notify('error', error instanceof Error ? error.message : 'Punësimi nuk u përfundua. Provo përsëri.');
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function downloadPrivateFile(path: string) {
+    if (!supabase) return;
+    const { data: signed, error } = await supabase.storage.from('nexahr-hr-files').createSignedUrl(path, 60);
+    if (error || !signed?.signedUrl) {
+      notify('error', error?.message || 'Skedari nuk mund të hapet.');
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = signed.signedUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.click();
+  }
+
+  async function deleteEmployeeDocument(item: EmployeeDocument) {
+    if (!supabase || !window.confirm(`Të fshihet dokumenti “${item.title}”?`)) return;
+    await runMutation(async () => {
+      const result = await supabase!.from('employee_documents').delete().eq('id', item.id);
+      if (!result.error) await supabase!.storage.from('nexahr-hr-files').remove([item.storage_path]);
+      return result;
+    }, 'Dokumenti u fshi.');
+  }
+
+  async function createPayslip(values: PayslipDraft) {
+    if (!supabase || !session) return;
+    const gross = Number(values.gross_amount);
+    const deductions = Number(values.deductions_amount);
+    if (!Number.isFinite(gross) || !Number.isFinite(deductions) || gross < 0 || deductions < 0 || deductions > gross) {
+      notify('error', 'Kontrollo pagën bruto dhe zbritjet.');
+      return;
+    }
+    await runMutation(
+      () => supabase!.from('payslips').upsert({
+        employee_id: values.employee_id,
+        period_month: Number(values.period_month),
+        period_year: Number(values.period_year),
+        gross_amount: gross,
+        deductions_amount: deductions,
+        currency: 'ALL',
+        created_by: session.user.id,
+      }, { onConflict: 'employee_id,period_year,period_month' }),
+      'Fletëpaga u ruajt në Supabase.',
+    );
+  }
+
+  async function updateJobStatus(job: JobOpening, status: JobOpening['status']) {
+    if (!supabase) return;
+    await runMutation(
+      () => supabase!.from('job_openings').update({ status }).eq('id', job.id),
+      status === 'open' ? 'Pozicioni u rihap.' : status === 'filled' ? 'Pozicioni u shënua si plotësuar.' : 'Pozicioni u arkivua.',
     );
   }
 
@@ -374,6 +660,25 @@ function App() {
     );
   }
 
+  function showPayslip(payslip: Payslip) {
+    const employee = data.employees.find((item) => item.id === payslip.employee_id);
+    if (!employee) {
+      notify('error', 'Nuk u gjet profili i punonjësit për këtë fletëpagesë.');
+      return;
+    }
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      notify('error', 'Lejo hapjen e dritares së re për të printuar fletëpagën.');
+      return;
+    }
+    const month = new Intl.DateTimeFormat('sq-AL', { month: 'long', year: 'numeric' }).format(new Date(payslip.period_year, payslip.period_month - 1, 1));
+    printWindow.opener = null;
+    printWindow.document.write(`<!doctype html><html lang="sq"><head><meta charset="utf-8"><title>Fletëpaga · ${escapeHtml(employee.first_name)} ${escapeHtml(employee.last_name)}</title><style>body{font:14px Arial,sans-serif;color:#172943;max-width:720px;margin:48px auto;padding:0 28px}header{border-bottom:3px solid #397fe7;padding-bottom:20px;margin-bottom:30px}header strong{font-size:24px}header span{display:block;color:#63738a;margin-top:8px}h1{font-size:23px;margin:0 0 5px}.muted{color:#65748a}table{width:100%;border-collapse:collapse;margin:26px 0}td{padding:15px 0;border-bottom:1px solid #e2e8f0}td:last-child{text-align:right;font-weight:600}.net{font-size:20px;color:#244c96;font-weight:700}.note{font-size:12px;color:#7b8797;margin-top:35px}@media print{body{margin:0 auto;padding:20px}.print-button{display:none}}</style></head><body><header><strong>${escapeHtml(data.settings?.company_name || 'NexaHR')}</strong><span>Fletëpaga · ${escapeHtml(month)}</span></header><h1>${escapeHtml(fullName(employee))}</h1><p class="muted">${escapeHtml(employee.work_email)} · ${escapeHtml(employee.job_title || 'Punonjës')}</p><table><tbody><tr><td>Paga bruto</td><td>${money(payslip.gross_amount, payslip.currency)}</td></tr><tr><td>Zbritje</td><td>${money(payslip.deductions_amount, payslip.currency)}</td></tr><tr><td>Neto për pagesë</td><td class="net">${money(payslip.net_amount, payslip.currency)}</td></tr></tbody></table><p class="note">Dokument konfidencial i krijuar nga NexaHR. Për regjistrim dhe përdorim të brendshëm.</p><button class="print-button" onclick="window.print()">Printo / Ruaj si PDF</button></body></html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    window.setTimeout(() => printWindow.print(), 250);
+  }
+
   async function clockAction(action: 'clock_in' | 'clock_out') {
     if (!supabase) return;
     setWorking(true);
@@ -403,6 +708,11 @@ function App() {
     setModal('department');
   }
 
+  function openJob(job: JobOpening | null = null) {
+    setEditingJob(job);
+    setModal('job');
+  }
+
   if (!isSupabaseConfigured || !supabase) return <ConfigurationNotice />;
   if (!authReady) return <LoadingScreen label="Po lidhemi me NexaHR…" />;
   if (!session || recoveryMode) {
@@ -413,16 +723,17 @@ function App() {
   const today = localToday();
   const todayEntry = data.attendance.find((entry) => entry.employee_id === ownEmployee?.id && entry.work_date === today);
   const navItems: { key: PageKey; label: string; icon: typeof LayoutDashboard; manageOnly?: boolean }[] = [
-    { key: 'overview', label: 'Përmbledhje', icon: LayoutDashboard },
-    { key: 'employees', label: 'Ekipi', icon: Users, manageOnly: true },
-    { key: 'leave', label: 'Lejet', icon: CalendarDays },
-    { key: 'attendance', label: 'Pjesëmarrja', icon: Clock3 },
-    { key: 'departments', label: 'Departamentet', icon: Building2, manageOnly: true },
-    { key: 'announcements', label: 'Njoftimet', icon: Megaphone },
-    { key: 'settings', label: 'Cilësimet', icon: Settings },
+    { key: 'overview', label: 'Paneli Kryesor', icon: LayoutDashboard },
+    { key: 'employees', label: 'Drejtoria e Punonjësve', icon: Users, manageOnly: true },
+    { key: 'leave', label: 'Kalendari i Lejeve', icon: CalendarDays },
+    { key: 'recruitment', label: 'Rekrutimi', icon: BriefcaseBusiness, manageOnly: true },
+    { key: 'payroll', label: 'Pagat (Payroll)', icon: Wallet },
+    { key: 'reports', label: 'Raportet', icon: BarChart3, manageOnly: true },
   ];
   const visibleNav = navItems.filter((item) => !item.manageOnly || canManage);
-  const activePage = navItems.find((item) => item.key === page)?.label ?? 'Përmbledhje';
+  const activePage = navItems.find((item) => item.key === page)?.label
+    ?? ({ attendance: 'Prezenca', departments: 'Departamentet', announcements: 'Njoftimet', settings: 'Cilësimet' } as Record<string, string>)[page]
+    ?? 'Paneli Kryesor';
   const displayName = profile.full_name || profile.email.split('@')[0] || 'Përdorues';
 
   return (
@@ -431,20 +742,14 @@ function App() {
       <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
         <div className="brand-lockup">
           <div className="brand-mark"><Sparkles size={20} strokeWidth={2.4} /></div>
-          <div><span className="brand-name">nexa<span>hr</span></span><span className="brand-caption">PEOPLE, IN SYNC</span></div>
+          <div><span className="brand-name">Nexa<span>HR</span></span><span className="brand-caption">PEOPLE OPERATIONS</span></div>
           <button className="sidebar-close" aria-label="Mbyll menynë" onClick={() => setMobileNav(false)}><X size={19} /></button>
         </div>
 
-        <div className="workspace-switcher">
-          <div className="workspace-avatar">N</div>
-          <div className="workspace-copy"><strong>{data.settings?.company_name || 'NexaHR'}</strong><span>Hapësira e punës</span></div>
-          <ChevronDown size={15} className="workspace-chevron" />
-        </div>
-
-        <div className="sidebar-label">MENUJA KRYESORE</div>
-        <nav className="primary-nav" aria-label="Menuja kryesore">
+        <div className="sidebar-label">HAPËSIRA E PUNËS</div>
+        <nav className="primary-nav" aria-label="Hapësira e punës">
           {visibleNav.map(({ key, label, icon: Icon }) => (
-            <button key={key} className={`nav-item ${page === key ? 'nav-item-active' : ''}`} onClick={() => { setPage(key); setMobileNav(false); }}>
+            <button key={key} className={`nav-item ${page === key ? 'nav-item-active' : ''}`} aria-current={page === key ? 'page' : undefined} onClick={() => { setPage(key); setMobileNav(false); }}>
               <Icon size={18} strokeWidth={1.8} />
               <span>{label}</span>
               {key === 'leave' && data.leaveRequests.some((request) => request.status === 'pending') && canManage && <span className="nav-badge">{data.leaveRequests.filter((request) => request.status === 'pending').length}</span>}
@@ -453,17 +758,8 @@ function App() {
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="sidebar-help">
-            <div className="help-spark"><HeartHandshake size={18} /></div>
-            <strong>Gjithçka në një vend.</strong>
-            <span>Menaxho ekipin, lejet dhe ditën e punës.</span>
-            <button onClick={() => setPage('settings')}>Mëso më shumë <ArrowRight size={13} /></button>
-          </div>
-          <div className="sidebar-profile">
-            <div className="avatar avatar-small avatar-lime">{initials(displayName)}</div>
-            <div className="sidebar-user-copy"><strong>{displayName}</strong><span>{roleLabels[profile.role]}</span></div>
-            <button className="icon-button sidebar-logout" aria-label="Dil" title="Dil nga llogaria" onClick={signOut}><LogOut size={16} /></button>
-          </div>
+          <button className={`nav-item nav-settings ${page === 'settings' ? 'nav-item-active' : ''}`} aria-current={page === 'settings' ? 'page' : undefined} onClick={() => { setPage('settings'); setMobileNav(false); }}><Settings size={18} strokeWidth={1.8} /><span>Cilësimet</span></button>
+          <div className="sidebar-system"><span className="system-indicator" /> <span>Sistemi aktiv</span><small>v1.0</small></div>
         </div>
       </aside>
 
@@ -475,7 +771,7 @@ function App() {
           </div>
           <div className="topbar-actions">
             <div className="global-search"><Search size={16} /><input aria-label="Kërko në NexaHR" placeholder="Kërko..." value={searchValue} onChange={(event) => setSearchValue(event.target.value)} /><kbd>⌘ K</kbd></div>
-            <button className="icon-button notification-button" aria-label="Njoftimet" title="Njoftimet"><Bell size={18} /><span /></button>
+            <button className="icon-button notification-button" aria-label="Njoftimet" title="Njoftimet" onClick={() => setPage('announcements')}><Bell size={18} /><span /></button>
             <div className="topbar-divider" />
             <button className="topbar-account" onClick={() => setPage('settings')}>
               <div className="avatar avatar-small avatar-lavender">{initials(displayName)}</div>
@@ -487,36 +783,47 @@ function App() {
 
         <div className="page-content">
           {page === 'overview' && (
-            <OverviewPage
+            <PrototypeOverviewPage
               profile={profile}
               canManage={canManage}
               employees={data.employees}
-              departments={data.departments}
               leaveRequests={data.leaveRequests}
               attendance={data.attendance}
               announcements={data.announcements}
-              profiles={data.profiles}
+              jobOpenings={data.jobOpenings}
+              payslips={data.payslips}
               ownEmployee={ownEmployee}
               todayEntry={todayEntry ?? null}
               onNavigate={setPage}
-              onAddEmployee={() => openEmployee()}
               onAddLeave={() => setModal('leave')}
               onClock={() => clockAction(todayEntry && !todayEntry.check_out ? 'clock_out' : 'clock_in')}
+              onOpenPayslip={showPayslip}
               working={working}
             />
           )}
           {page === 'employees' && (
-            <EmployeesPage
+            <PrototypeDirectoryPage
               employees={data.employees}
               departments={data.departments}
               profiles={data.profiles}
-              canManage={canManage}
+              documents={data.documents}
+              applications={data.applications}
+              jobOpenings={data.jobOpenings}
               isAdmin={profile.role === 'admin'}
               searchValue={searchValue}
               working={working}
-              onAdd={() => openEmployee()}
-              onEdit={openEmployee}
+              tab={directoryTab}
+              onTabChange={setDirectoryTab}
+              onAddEmployee={() => openEmployee()}
+              onEditEmployee={openEmployee}
               onChangeRole={changeRole}
+              onAddDocument={() => setModal('document')}
+              onAddApplication={() => setModal('application')}
+              onViewFile={downloadPrivateFile}
+              onDeleteDocument={deleteEmployeeDocument}
+              onChangeApplication={changeApplicationStatus}
+              onHireCandidate={hireCandidate}
+              onRecruitment={() => setPage('recruitment')}
             />
           )}
           {page === 'leave' && (
@@ -527,6 +834,45 @@ function App() {
               canManage={canManage}
               onAdd={() => setModal('leave')}
               onReview={reviewLeave}
+            />
+          )}
+          {page === 'recruitment' && canManage && (
+            <RecruitmentPage
+              jobs={data.jobOpenings}
+              applications={data.applications}
+              departments={data.departments}
+              working={working}
+              searchValue={searchValue}
+              onAddJob={() => openJob()}
+              onEditJob={openJob}
+              onAddApplication={() => setModal('application')}
+              onUpdateJob={updateJobStatus}
+              onChangeApplication={changeApplicationStatus}
+              onHire={hireCandidate}
+              onViewResume={downloadPrivateFile}
+            />
+          )}
+          {page === 'payroll' && (
+            <PayrollPage
+              employees={data.employees}
+              payslips={data.payslips}
+              canManage={canManage}
+              searchValue={searchValue}
+              onAdd={() => setModal('payslip')}
+              onOpen={showPayslip}
+            />
+          )}
+          {page === 'reports' && canManage && (
+            <ReportsPage
+              employees={data.employees}
+              departments={data.departments}
+              leaveRequests={data.leaveRequests}
+              attendance={data.attendance}
+              documents={data.documents}
+              applications={data.applications}
+              jobOpenings={data.jobOpenings}
+              payslips={data.payslips}
+              searchValue={searchValue}
             />
           )}
           {page === 'attendance' && (
@@ -561,15 +907,21 @@ function App() {
               canManage={canManage}
               isAdmin={profile.role === 'admin'}
               onSignOut={signOut}
+              onNavigate={setPage}
             />
           )}
         </div>
+        <footer className="prototype-footer">NexaHR <span>·</span> Sistemi i Menaxhimit të Burimeve Njerëzore</footer>
       </main>
 
       {modal === 'employee' && canManage && <EmployeeModal employee={editingEmployee} departments={data.departments} onClose={() => { setModal(null); setEditingEmployee(null); }} onSave={saveEmployee} saving={working} />}
       {modal === 'department' && canManage && <DepartmentModal department={editingDepartment} onClose={() => { setModal(null); setEditingDepartment(null); }} onSave={saveDepartment} saving={working} />}
       {modal === 'leave' && <LeaveModal onClose={() => setModal(null)} onSave={createLeave} saving={working} />}
       {modal === 'announcement' && canManage && <AnnouncementModal onClose={() => setModal(null)} onSave={createAnnouncement} saving={working} />}
+      {modal === 'document' && canManage && <EmployeeDocumentModal employees={data.employees} onClose={() => setModal(null)} onSave={createEmployeeDocument} saving={working} />}
+      {modal === 'application' && canManage && <ApplicationModal jobs={data.jobOpenings.filter((job) => job.status === 'open')} onClose={() => setModal(null)} onSave={createApplication} saving={working} />}
+      {modal === 'job' && canManage && <JobModal job={editingJob} departments={data.departments} onClose={() => { setModal(null); setEditingJob(null); }} onSave={saveJob} saving={working} />}
+      {modal === 'payslip' && canManage && <PayslipModal employees={data.employees} onClose={() => setModal(null)} onSave={createPayslip} saving={working} />}
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
     </div>
   );
@@ -890,8 +1242,8 @@ function AnnouncementsPage(props: { announcements: Announcement[]; canManage: bo
   </div>;
 }
 
-function SettingsPage(props: { profile: Profile; settings: WorkspaceSettings | null; onSaveProfile: (name: string) => void; onSaveWorkspace: (name: string) => void; canManage: boolean; isAdmin: boolean; onSignOut: () => void }) {
-  const { profile, settings, onSaveProfile, onSaveWorkspace, canManage, isAdmin, onSignOut } = props;
+function SettingsPage(props: { profile: Profile; settings: WorkspaceSettings | null; onSaveProfile: (name: string) => void; onSaveWorkspace: (name: string) => void; canManage: boolean; isAdmin: boolean; onSignOut: () => void; onNavigate: (page: PageKey) => void }) {
+  const { profile, settings, onSaveProfile, onSaveWorkspace, canManage, isAdmin, onSignOut, onNavigate } = props;
   const [fullNameValue, setFullNameValue] = useState(profile.full_name);
   const [companyName, setCompanyName] = useState(settings?.company_name ?? 'NexaHR');
   useEffect(() => { setFullNameValue(profile.full_name); }, [profile.full_name]);
@@ -902,6 +1254,7 @@ function SettingsPage(props: { profile: Profile; settings: WorkspaceSettings | n
     <div className="settings-layout"><div className="settings-main">
       <section className="panel settings-panel"><div className="settings-panel-heading"><div className="settings-icon settings-icon-lime"><Users size={18} /></div><div><h2>Profili im</h2><p>Informacioni që shfaqet për llogarinë tënde.</p></div></div><form onSubmit={(event) => { event.preventDefault(); onSaveProfile(fullNameValue); setProfileSaved(true); window.setTimeout(() => setProfileSaved(false), 2500); }} className="settings-form"><label className="field-label">Emri i plotë<input value={fullNameValue} onChange={(event) => setFullNameValue(event.target.value)} required /></label><label className="field-label">Emaili i llogarisë<div className="readonly-field"><Mail size={15} /><span>{profile.email}</span><span className="verified-label"><CheckCircle2 size={13} /> Supabase Auth</span></div></label><div className="settings-bottom-row"><span className="role-pill"><ShieldCheck size={14} /> {roleLabels[profile.role]}</span><button className="primary-button" type="submit">{profileSaved ? <Check size={16} /> : null}{profileSaved ? 'U ruajt' : 'Ruaj profilin'}</button></div></form></section>
       {isAdmin && <section className="panel settings-panel"><div className="settings-panel-heading"><div className="settings-icon settings-icon-purple"><Building2 size={18} /></div><div><h2>Hapësira e punës</h2><p>Emri dhe zona orare e organizatës.</p></div></div><form onSubmit={(event) => { event.preventDefault(); onSaveWorkspace(companyName); setWorkspaceSaved(true); window.setTimeout(() => setWorkspaceSaved(false), 2500); }} className="settings-form"><label className="field-label">Emri i organizatës<input value={companyName} onChange={(event) => setCompanyName(event.target.value)} required /></label><div className="readonly-field"><MapPin size={15} /><span>Europe / Tirana</span><span className="verified-label">Zona orare</span></div><div className="settings-bottom-row"><span className="settings-note"><ShieldCheck size={14} /> Ndryshimet ruhen në Supabase</span><button className="primary-button" type="submit">{workspaceSaved ? <Check size={16} /> : null}{workspaceSaved ? 'U ruajt' : 'Ruaj hapësirën'}</button></div></form></section>}
+      {canManage && <section className="panel settings-panel"><div className="settings-panel-heading"><div className="settings-icon settings-icon-purple"><BriefcaseBusiness size={18} /></div><div><h2>Mjete të hapësirës</h2><p>Shkurtore për menaxhimin e departamenteve dhe komunikimeve.</p></div></div><div className="settings-module-links"><button className="secondary-button" onClick={() => onNavigate('departments')}><Building2 size={15} /> Departamentet</button><button className="secondary-button" onClick={() => onNavigate('announcements')}><Megaphone size={15} /> Njoftimet</button><button className="secondary-button" onClick={() => onNavigate('attendance')}><Clock3 size={15} /> Prezenca</button></div></section>}
       <section className="panel settings-panel settings-danger"><div className="settings-panel-heading"><div className="settings-icon settings-icon-pink"><LogOut size={18} /></div><div><h2>Sesioni</h2><p>Dil nga llogaria në këtë pajisje.</p></div></div><div className="settings-bottom-row"><span className="settings-note">Hyrjen mund ta rifillosh me email dhe fjalëkalim.</span><button className="secondary-button" onClick={onSignOut}><LogOut size={15} /> Dil nga llogaria</button></div></section>
     </div><aside className="settings-aside"><div className="settings-aside-card"><div className="settings-aside-orb"><Sparkles size={23} /></div><span className="eyebrow">SIGURIA E TË DHËNAVE</span><h3>Privatësi sipas rolit.</h3><p>Profili yt dhe të dhënat e ekipit mbrohen nga politikat RLS në nivel databaze.</p><div className="security-feature"><CheckCircle2 size={16} /><span>Autentikim me email</span></div><div className="security-feature"><CheckCircle2 size={16} /><span>Kontroll aksesi sipas rolit</span></div><div className="security-feature"><CheckCircle2 size={16} /><span>Fjalëkalimi nuk ruhet në NexaHR</span></div></div><div className="version-card"><span>VERSIONI</span><strong>NexaHR · 0.1.0</strong><small>Ndërtuar për ekipet që punojnë bashkë.</small></div></aside></div>
   </div>;
@@ -931,20 +1284,20 @@ function ModalFrame({ title, subtitle, onClose, children }: { title: string; sub
 
 interface EmployeeDraft {
   first_name: string; last_name: string; work_email: string; job_title: string; department_id: string;
-  employment_type: Employee['employment_type']; status: Employee['status']; location: string; phone: string; start_date: string;
+  employment_type: Employee['employment_type']; status: Employee['status']; location: string; phone: string; start_date: string; annual_leave_days: string;
 }
 
 function EmployeeModal({ employee, departments, onClose, onSave, saving }: { employee: Employee | null; departments: Department[]; onClose: () => void; onSave: (values: EmployeeDraft) => void; saving: boolean }) {
   const [values, setValues] = useState<EmployeeDraft>(() => employee ? {
     first_name: employee.first_name, last_name: employee.last_name, work_email: employee.work_email, job_title: employee.job_title,
     department_id: employee.department_id ?? '', employment_type: employee.employment_type, status: employee.status, location: employee.location,
-    phone: employee.phone, start_date: employee.start_date,
+    phone: employee.phone, start_date: employee.start_date, annual_leave_days: String(employee.annual_leave_days ?? 18),
   } : {
-    first_name: '', last_name: '', work_email: '', job_title: '', department_id: '', employment_type: 'full-time', status: 'active', location: '', phone: '', start_date: localToday(),
+    first_name: '', last_name: '', work_email: '', job_title: '', department_id: '', employment_type: 'full-time', status: 'active', location: '', phone: '', start_date: localToday(), annual_leave_days: '18',
   });
   const set = (key: keyof EmployeeDraft, value: string) => setValues((current) => ({ ...current, [key]: value }));
   return <ModalFrame title={employee ? 'Përditëso profilin' : 'Shto një punonjës'} subtitle={employee ? 'Ndrysho informacionin e profilit të punës.' : 'Plotëso detajet bazë për ta shtuar në ekip.'} onClose={onClose}>
-    <form className="modal-form" onSubmit={(event) => { event.preventDefault(); onSave(values); }}><div className="form-grid-two"><label className="field-label">Emri<input required value={values.first_name} onChange={(event) => set('first_name', event.target.value)} placeholder="Arta" /></label><label className="field-label">Mbiemri<input required value={values.last_name} onChange={(event) => set('last_name', event.target.value)} placeholder="Hoxha" /></label></div><label className="field-label">Emaili i punës<input required type="email" value={values.work_email} onChange={(event) => set('work_email', event.target.value)} placeholder="arta@kompania.com" /></label><label className="field-label">Pozicioni<input value={values.job_title} onChange={(event) => set('job_title', event.target.value)} placeholder="p.sh. Product designer" /></label><div className="form-grid-two"><label className="field-label">Departamenti<select value={values.department_id} onChange={(event) => set('department_id', event.target.value)}><option value="">Pa departament</option>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label><label className="field-label">Lloji i punës<select value={values.employment_type} onChange={(event) => set('employment_type', event.target.value)}><option value="full-time">Me kohë të plotë</option><option value="part-time">Me kohë të pjesshme</option><option value="contract">Kontratë</option><option value="intern">Praktikant</option></select></label></div><div className="form-grid-two"><label className="field-label">Data e fillimit<input type="date" required value={values.start_date} onChange={(event) => set('start_date', event.target.value)} /></label><label className="field-label">Vendndodhja<input value={values.location} onChange={(event) => set('location', event.target.value)} placeholder="Tiranë / Remote" /></label></div>{employee && <label className="field-label">Statusi<select value={values.status} onChange={(event) => set('status', event.target.value)}><option value="active">Aktiv</option><option value="on-leave">Me leje</option><option value="terminated">Joaktiv</option></select></label>}<label className="field-label">Telefoni <span className="optional-label">Opsionale</span><input type="tel" value={values.phone} onChange={(event) => set('phone', event.target.value)} placeholder="+355 ..." /></label><div className="modal-footer"><button type="button" className="secondary-button" onClick={onClose}>Anulo</button><button className="primary-button" type="submit" disabled={saving}>{saving ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}{employee ? 'Ruaj ndryshimet' : 'Shto në ekip'}</button></div></form>
+    <form className="modal-form" onSubmit={(event) => { event.preventDefault(); onSave(values); }}><div className="form-grid-two"><label className="field-label">Emri<input required value={values.first_name} onChange={(event) => set('first_name', event.target.value)} placeholder="Arta" /></label><label className="field-label">Mbiemri<input required value={values.last_name} onChange={(event) => set('last_name', event.target.value)} placeholder="Hoxha" /></label></div><label className="field-label">Emaili i punës<input required type="email" value={values.work_email} onChange={(event) => set('work_email', event.target.value)} placeholder="arta@kompania.com" /></label><label className="field-label">Pozicioni<input value={values.job_title} onChange={(event) => set('job_title', event.target.value)} placeholder="p.sh. Product designer" /></label><div className="form-grid-two"><label className="field-label">Departamenti<select value={values.department_id} onChange={(event) => set('department_id', event.target.value)}><option value="">Pa departament</option>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label><label className="field-label">Lloji i punës<select value={values.employment_type} onChange={(event) => set('employment_type', event.target.value)}><option value="full-time">Me kohë të plotë</option><option value="part-time">Me kohë të pjesshme</option><option value="contract">Kontratë</option><option value="intern">Praktikant</option></select></label></div><div className="form-grid-two"><label className="field-label">Data e fillimit<input type="date" required value={values.start_date} onChange={(event) => set('start_date', event.target.value)} /></label><label className="field-label">Vendndodhja<input value={values.location} onChange={(event) => set('location', event.target.value)} placeholder="Tiranë / Remote" /></label></div><label className="field-label">Ditë leje vjetore<input type="number" min="0" max="365" step="0.5" required value={values.annual_leave_days} onChange={(event) => set('annual_leave_days', event.target.value)} /><span className="field-help">Kuota vjetore që shfaqet në vetëshërbimin e punonjësit.</span></label>{employee && <label className="field-label">Statusi<select value={values.status} onChange={(event) => set('status', event.target.value)}><option value="active">Aktiv</option><option value="on-leave">Me leje</option><option value="terminated">Joaktiv</option></select></label>}<label className="field-label">Telefoni <span className="optional-label">Opsionale</span><input type="tel" value={values.phone} onChange={(event) => set('phone', event.target.value)} placeholder="+355 ..." /></label><div className="modal-footer"><button type="button" className="secondary-button" onClick={onClose}>Anulo</button><button className="primary-button" type="submit" disabled={saving}>{saving ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}{employee ? 'Ruaj ndryshimet' : 'Shto në ekip'}</button></div></form>
   </ModalFrame>;
 }
 
@@ -965,6 +1318,80 @@ interface AnnouncementDraft { title: string; body: string }
 function AnnouncementModal({ onClose, onSave, saving }: { onClose: () => void; onSave: (values: AnnouncementDraft) => void; saving: boolean }) {
   const [values, setValues] = useState<AnnouncementDraft>({ title: '', body: '' });
   return <ModalFrame title="Publiko njoftim" subtitle="Ndaj një lajm me të gjithë përdoruesit e hapësirës." onClose={onClose}><form className="modal-form" onSubmit={(event) => { event.preventDefault(); onSave(values); }}><label className="field-label">Titulli<input required maxLength={100} value={values.title} onChange={(event) => setValues((current) => ({ ...current, title: event.target.value }))} placeholder="p.sh. Mirë se erdhe në ekip" /></label><label className="field-label">Përmbajtja<textarea rows={5} value={values.body} onChange={(event) => setValues((current) => ({ ...current, body: event.target.value }))} placeholder="Shkruaj njoftimin këtu…" /></label><div className="form-hint"><Megaphone size={15} /> Njoftimi do të jetë i dukshëm për përdoruesit e autentikuar.</div><div className="modal-footer"><button type="button" className="secondary-button" onClick={onClose}>Anulo</button><button className="primary-button" type="submit" disabled={saving}>{saving ? <LoaderCircle size={16} className="spin" /> : <Megaphone size={16} />}Publiko njoftimin</button></div></form></ModalFrame>;
+}
+
+interface JobDraftForm extends JobDraft {}
+
+function JobModal({ job, departments, onClose, onSave, saving }: { job: JobOpening | null; departments: Department[]; onClose: () => void; onSave: (values: JobDraftForm) => void; saving: boolean }) {
+  const [values, setValues] = useState<JobDraftForm>(() => job ? {
+    title: job.title, department_id: job.department_id ?? '', location: job.location,
+    employment_type: job.employment_type, description: job.description, status: job.status,
+  } : { title: '', department_id: '', location: 'Tiranë', employment_type: 'full-time', description: '', status: 'open' });
+  const update = (key: keyof JobDraftForm, value: string) => setValues((current) => ({ ...current, [key]: value }));
+  return <ModalFrame title={job ? 'Përditëso pozicionin' : 'Shto pozicion të ri'} subtitle="Përcakto rolin dhe detajet që do të përdoren gjatë rekrutimit." onClose={onClose}>
+    <form className="modal-form" onSubmit={(event) => { event.preventDefault(); onSave(values); }}>
+      <label className="field-label">Titulli i pozicionit<input required maxLength={120} value={values.title} onChange={(event) => update('title', event.target.value)} placeholder="p.sh. Inxhinier softueri" /></label>
+      <div className="form-grid-two"><label className="field-label">Departamenti<select value={values.department_id} onChange={(event) => update('department_id', event.target.value)}><option value="">Pa departament</option>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label><label className="field-label">Lloji i punës<select value={values.employment_type} onChange={(event) => update('employment_type', event.target.value as JobDraftForm['employment_type'])}><option value="full-time">Me kohë të plotë</option><option value="part-time">Me kohë të pjesshme</option><option value="contract">Kontratë</option><option value="intern">Praktikë</option></select></label></div>
+      <div className="form-grid-two"><label className="field-label">Vendndodhja<input maxLength={100} value={values.location} onChange={(event) => update('location', event.target.value)} placeholder="Tiranë / Remote" /></label><label className="field-label">Statusi<select value={values.status} onChange={(event) => update('status', event.target.value as JobDraftForm['status'])}><option value="open">E hapur</option><option value="closed">E mbyllur</option><option value="filled">Plotësuar</option></select></label></div>
+      <label className="field-label">Përshkrimi <span className="optional-label">Opsionale</span><textarea rows={4} value={values.description} onChange={(event) => update('description', event.target.value)} placeholder="Përgjegjësitë, përvoja dhe kërkesat kryesore…" /></label>
+      <div className="form-hint"><ShieldCheck size={15} /> Pozicioni dhe aplikimet shfaqen vetëm për përdoruesit e autorizuar.</div>
+      <div className="modal-footer"><button type="button" className="secondary-button" onClick={onClose}>Anulo</button><button className="primary-button" type="submit" disabled={saving}>{saving ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}{job ? 'Ruaj ndryshimet' : 'Publiko pozicionin'}</button></div>
+    </form>
+  </ModalFrame>;
+}
+
+function EmployeeDocumentModal({ employees, onClose, onSave, saving }: { employees: Employee[]; onClose: () => void; onSave: (values: EmployeeDocumentDraft) => void; saving: boolean }) {
+  const [employeeId, setEmployeeId] = useState(employees[0]?.id ?? '');
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState<EmployeeDocumentDraft['category']>('contract');
+  const [expiryDate, setExpiryDate] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState('');
+  return <ModalFrame title="Ngarko dokument" subtitle="Ruaj një kopje PDF në dosjen private të punonjësit." onClose={onClose}>
+    <form className="modal-form" onSubmit={(event) => { event.preventDefault(); if (!file || !employeeId) { setError('Zgjidh punonjësin dhe dokumentin PDF.'); return; } setError(''); onSave({ employee_id: employeeId, title: title.trim() || file.name.replace(/\.pdf$/i, ''), category, expiry_date: expiryDate, file }); }}>
+      <label className="field-label">Punonjësi<select required value={employeeId} onChange={(event) => setEmployeeId(event.target.value)}>{employees.map((employee) => <option key={employee.id} value={employee.id}>{fullName(employee)} · {employee.employee_code || employee.work_email}</option>)}</select></label>
+      <label className="field-label">Titulli<input maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="p.sh. Kontrata e punës" /></label>
+      <div className="form-grid-two"><label className="field-label">Kategoria<select value={category} onChange={(event) => setCategory(event.target.value as EmployeeDocumentDraft['category'])}><option value="contract">Kontratë</option><option value="certificate">Certifikatë</option><option value="identity">Dokument identifikimi</option><option value="cv">CV</option><option value="other">Tjetër</option></select></label><label className="field-label">Data e skadencës <span className="optional-label">Opsionale</span><input type="date" value={expiryDate} onChange={(event) => setExpiryDate(event.target.value)} /></label></div>
+      <label className="field-label">Skedari PDF<input type="file" accept="application/pdf,.pdf" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} /><span className="field-help">PDF deri në 5 MB. Skedari ruhet privatisht në Supabase Storage.</span></label>
+      {error && <div className="form-alert form-alert-error"><CircleAlert size={15} />{error}</div>}
+      <div className="modal-footer"><button type="button" className="secondary-button" onClick={onClose}>Anulo</button><button className="primary-button" type="submit" disabled={saving || !employees.length}>{saving ? <LoaderCircle size={16} className="spin" /> : <Upload size={16} />}Ruaj dokumentin</button></div>
+    </form>
+  </ModalFrame>;
+}
+
+function ApplicationModal({ jobs, onClose, onSave, saving }: { jobs: JobOpening[]; onClose: () => void; onSave: (values: ApplicationDraft) => void; saving: boolean }) {
+  const [values, setValues] = useState<Omit<ApplicationDraft, 'file'>>({ job_id: jobs[0]?.id ?? '', candidate_name: '', candidate_email: '', candidate_phone: '', notes: '' });
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState('');
+  const update = (key: keyof typeof values, value: string) => setValues((current) => ({ ...current, [key]: value }));
+  return <ModalFrame title="Shto aplikim" subtitle="Regjistro kandidatin, pozicionin dhe CV-në në procesin e rekrutimit." onClose={onClose}>
+    <form className="modal-form" onSubmit={(event) => { event.preventDefault(); if (!file || !values.job_id) { setError('Zgjidh një pozicion të hapur dhe ngarko CV-në.'); return; } setError(''); onSave({ ...values, file }); }}>
+      <label className="field-label">Pozicioni<select required value={values.job_id} onChange={(event) => update('job_id', event.target.value)}>{jobs.map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}</select></label>
+      <div className="form-grid-two"><label className="field-label">Emri i kandidatit<input required maxLength={140} value={values.candidate_name} onChange={(event) => update('candidate_name', event.target.value)} placeholder="Emri dhe mbiemri" /></label><label className="field-label">Emaili<input required type="email" maxLength={254} value={values.candidate_email} onChange={(event) => update('candidate_email', event.target.value)} placeholder="kandidati@email.com" /></label></div>
+      <label className="field-label">Telefoni <span className="optional-label">Opsionale</span><input type="tel" maxLength={40} value={values.candidate_phone} onChange={(event) => update('candidate_phone', event.target.value)} placeholder="+355 …" /></label>
+      <label className="field-label">Shënime <span className="optional-label">Opsionale</span><textarea rows={3} value={values.notes} onChange={(event) => update('notes', event.target.value)} placeholder="Përvoja, referenca ose shënime të intervistës…" /></label>
+      <label className="field-label">CV e kandidatit (PDF)<input type="file" accept="application/pdf,.pdf" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} /><span className="field-help">PDF deri në 5 MB. CV-ja është e dukshme vetëm për HR.</span></label>
+      {error && <div className="form-alert form-alert-error"><CircleAlert size={15} />{error}</div>}
+      <div className="modal-footer"><button type="button" className="secondary-button" onClick={onClose}>Anulo</button><button className="primary-button" type="submit" disabled={saving || !jobs.length}>{saving ? <LoaderCircle size={16} className="spin" /> : <FileText size={16} />}Ruaj aplikimin</button></div>
+    </form>
+  </ModalFrame>;
+}
+
+function PayslipModal({ employees, onClose, onSave, saving }: { employees: Employee[]; onClose: () => void; onSave: (values: PayslipDraft) => void; saving: boolean }) {
+  const today = localToday();
+  const [values, setValues] = useState<PayslipDraft>({ employee_id: employees[0]?.id ?? '', period_month: String(Number(today.slice(5, 7))), period_year: today.slice(0, 4), gross_amount: '', deductions_amount: '' });
+  const update = (key: keyof PayslipDraft, value: string) => setValues((current) => ({ ...current, [key]: value }));
+  const net = Math.max(0, Number(values.gross_amount || 0) - Number(values.deductions_amount || 0));
+  return <ModalFrame title="Krijo fletëpagë" subtitle="Regjistro shumat e miratuara për punonjësin dhe periudhën." onClose={onClose}>
+    <form className="modal-form" onSubmit={(event) => { event.preventDefault(); onSave(values); }}>
+      <label className="field-label">Punonjësi<select required value={values.employee_id} onChange={(event) => update('employee_id', event.target.value)}>{employees.filter((employee) => employee.status !== 'terminated').map((employee) => <option key={employee.id} value={employee.id}>{fullName(employee)} · {employee.work_email}</option>)}</select></label>
+      <div className="form-grid-two"><label className="field-label">Muaji<select value={values.period_month} onChange={(event) => update('period_month', event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('sq-AL', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select></label><label className="field-label">Viti<input type="number" min="2000" max="2200" required value={values.period_year} onChange={(event) => update('period_year', event.target.value)} /></label></div>
+      <div className="form-grid-two"><label className="field-label">Paga bruto · ALL<input type="number" min="0" step="1" required value={values.gross_amount} onChange={(event) => update('gross_amount', event.target.value)} placeholder="140000" /></label><label className="field-label">Zbritjet · ALL<input type="number" min="0" step="1" required value={values.deductions_amount} onChange={(event) => update('deductions_amount', event.target.value)} placeholder="28000" /></label></div>
+      <div className="payslip-preview"><span>Neto për pagesë</span><strong>{money(net)}</strong><small>Bruto − zbritjet</small></div>
+      <div className="form-hint"><ShieldCheck size={15} /> Nëse ekziston një fletëpaga për të njëjtin punonjës dhe muaj, ajo përditësohet.</div>
+      <div className="modal-footer"><button type="button" className="secondary-button" onClick={onClose}>Anulo</button><button className="primary-button" type="submit" disabled={saving || !employees.length}>{saving ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}Ruaj fletëpagën</button></div>
+    </form>
+  </ModalFrame>;
 }
 
 export default App;
