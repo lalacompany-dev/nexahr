@@ -4,9 +4,9 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
-const tempDir = path.join(root, '.nexa-tmp');
-const cssPath = path.join(tempDir, 'nexa.css');
-fs.mkdirSync(tempDir, { recursive: true });
+const buildDir = path.join(root, '.nexahr-build');
+const cssPath = path.join(buildDir, 'nexa.css');
+fs.mkdirSync(buildDir, { recursive: true });
 
 const tailwindCli = require.resolve('tailwindcss/lib/cli.js');
 const result = spawnSync(process.execPath, [

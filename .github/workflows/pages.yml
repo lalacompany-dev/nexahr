@@ -18,11 +18,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      # Uses the public Nexa project configuration from scripts/config.cjs.
       - run: npm run build
-        env:
-          # These are public frontend configuration values, never privileged credentials.
-          SUPABASE_URL: https://lgmrmpuqlpdwbhbvtedt.supabase.co
-          SUPABASE_PUBLISHABLE_KEY: sb_publishable_C2NtfFuCRSFoOq9m_sOxsg_fNmjYHPC
       - run: mkdir site && cp index.html site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

@@ -1,14 +1,28 @@
-# NexaHR — publikimi te Lala
+# NexaHR
 
-Frontend statik HTML + Supabase Auth/Postgres. Repository nuk është hosting i databazës. Lidhja opsionale GitHub në panelin e Supabase nuk publikon faqen dhe nuk është e nevojshme për udhëzimet më poshtë.
+NexaHR është një aplikacion statik HTML/JavaScript me Supabase Auth dhe Postgres. Ndrysho skedarët te `src/`; `npm run build` gjeneron `index.html`. Për server lokal: `npm start` dhe hap `http://localhost:3000`.
 
-1. **Backend**: në SQL Editor të projektit **Lala**, kontrollo projektin dhe zbato vetëm një herë `supabase/migrations/20261120000100_nexahr.sql`, nëse skema NexaHR nuk ekziston. Ky bootstrap krijon vetëm objektet NexaHR, me RLS dhe RPC; nuk kopjon përdorues, dokumente, role ose të dhëna. Nëse ndonjë emër ekziston, transaksioni anulohet: mos fshi tabelat, kontrollo skemën. Jepu përdoruesve të autorizuar rol sipas `Portali-Puna-ime.md`. Moduli tjetër i verifikimit ka anëtarësi të veçantë (`nexahr_members_v1`); mos cakto askënd automatikisht.
-2. **GitHub**: krijo repo bosh `lalacompany-dev/nexahr`, dega `main`. Ruaje kodin privat nëse nuk duhet të jetë publik. Klono repon në kompjuterin tënd dhe kopjo brenda saj **përmbajtjen e shpaketuar**, përfshirë dosjen e fshehur `.github`. Mos ngarko ZIP-in si skedar të vetëm. Nga dosja e repos:
-   ```sh
-   git add . && git commit -m "NexaHR: initial release" && git push -u origin main
-   ```
-3. **Konfigurimi publik**: workflow `Publish NexaHR` përdor URL-në dhe publishable key të projektit Lala të vendosura te `.github/workflows/pages.yml`. Këto vlera futen në frontend dhe janë publike; **mos përdor** fjalëkalim DB, token GitHub, `service_role` ose `sb_secret_`.
-4. **Hostimi**: Settings → Pages → Source: **GitHub Actions** nëse plani i repos e lejon. Pastaj Actions → **Publish NexaHR → Run workflow** në `main`. Adresa e konfirmuar del në rezultat të deploy-it. Nëse Pages nuk ofrohet për repo private, mos e bëj publike vetëm për këtë arsye; përdor një host statik të autorizuar (build: `npm ci && npm run build`; publiko vetëm `index.html`). Mos ekspozo folderin e punës. Privatësia e repos nuk e bën faqen automatikisht private.
-5. **Verifikimi**: pas deploy-it hap URL-në e deployment-it me `/#puna-ime`, vendos URL-në e duhur te Supabase Auth → URL Configuration për linket e ftesave/rikuperimit dhe provo me llogari testuese të autorizuara. Login pa anëtarësi nuk jep të drejta. Testo izolimin mes njësive para përdorimit institucional.
+## Gjendja e integrimit cloud
 
-Vetëm portali “Puna ime” dhe regjistri i verifikimeve kanë backend të implementuar. Funksionet e shënuara lokale mbeten në shfletues edhe kur faqja hostohet online. Mos fut të dhëna reale konfidenciale në to. Faqja përfshin të dhëna të simuluara, jo eksport të punonjësve realë.
+Ky branch lidhet me projektin Supabase **Nexa** (`nwnnvsodfyviegoymazi`). Migrimi `supabase/migrations/20261128235559_nexahr_workspace_sync_20261128212000.sql` u aplikua në projektin live me kërkesën tënde. Funksioni `public.nexahr_workspace_load_v1()` dhe tabela e përbashkët u verifikuan pas aplikimit; PostgREST u njoftua të rifreskojë schema cache.
+
+**Backup/PITR, restore point dhe retention nuk u verifikuan përmes connector-it.** Rishikimi i plotë i grants/RLS, Storage, Realtime dhe testet live me role të ndara mbeten të hapura. Mos apliko migrime të tjera ose mos bëj reset derisa administratori të verifikojë backup/PITR dhe të përfundojë testet e pranimit.
+
+`supabase/migrations/20261120000100_nexahr.sql` është migrim lokal i vjetër për tabela/funksione portali. Prania e tij në repository nuk provon se objektet ekzistojnë në projektin live; mos e ekzekuto pa verifikim të veçantë. Nuk fshihen apo kopjohen të dhëna ekzistuese nga këto udhëzime. Për kufijtë dhe kriteret e pranimit të portalit aktual, shih `Portali-Puna-ime.md`.
+
+Deri në përfundimin e rishikimit dhe testeve të pranimit, trajto të dhënat e moduleve si **mjedis demonstrues** dhe mos vendos të dhëna reale konfidenciale.
+
+## Zhvillim dhe verifikim
+
+- Node.js 22 rekomandohet.
+- `npm ci`
+- `npm run build`
+- `npm run test:cloud` — teste Playwright me API të simuluara për hyrjen, kufizimin e leximit te llogaria, portalin e punonjësit/RPC-në e lejes dhe dështim-riprova të ruajtjes së një skede HR. Kërkon Chromium (`npx playwright install chromium`; mund të caktohet `PLAYWRIGHT_EXECUTABLE_PATH`). Testet **nuk** vërtetojnë migrimin, RLS ose sjelljen e projektit live.
+- Sintaksa e skripteve mund të kontrollohet me `node --check`.
+- Testet e tjera në `tests/` ende presin rrjedhën e vjetër lokale dhe nuk janë provë pranimi për integrimin cloud.
+
+Konfigurimi i browser-it përdor vetëm Supabase URL dhe publishable key; mos përdor kurrë çelës `service_role`, `sb_secret_`, fjalëkalim DB apo token GitHub në frontend.
+
+## Publikimi
+
+GitHub Pages u publikua nga ky branch me workflow manuali; build-i i fundit i suksesshëm ishte commit `f819402` (run `46200978799`). Përditësime të tjera publike duhet të presin verifikimin e backup/PITR dhe testet live të autentikimit/izolimit. Ndiq kufizimet e branch-it aktiv në GitHub/Arena; mos e riemërto branch-in dhe mos publiko një database reset.
