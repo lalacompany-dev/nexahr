@@ -6,7 +6,8 @@
     "build": "tailwindcss -i src/style.css --content \"./src/*.{html,js}\" -o .nexahr-build/nexa.css --minify && node src/build.cjs",
     "start": "node serve.cjs",
     "test:portal": "node tests/cloud-portal-smoke.cjs",
-    "test:cloud": "npm run test:portal && node tests/workspace-save-smoke.cjs"
+    "test:policy": "node tests/leave-policy-smoke.cjs && node tests/migration-simulation.cjs",
+    "test:cloud": "npm run test:portal && node tests/workspace-save-smoke.cjs && npm run test:policy"
   },
   "keywords": [],
   "author": "",
@@ -22,6 +23,7 @@
     "tailwindcss": "^3.4.19"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@playwright/test": "^1.65.1",
     "esbuild": "^0.28.2"
   },

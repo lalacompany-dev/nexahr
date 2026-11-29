@@ -48,6 +48,7 @@ const employee = {
   phone: '',
   start_date: '2024-01-01',
   annual_leave_days: 18,
+  annual_leave_entitlement_configured: true,
 };
 
 async function main() {
@@ -98,6 +99,7 @@ async function main() {
       return json([employee]);
     }
     if (url.pathname === '/rest/v1/departments') return json([{ name: 'Operations' }]);
+    if (url.pathname === '/rest/v1/nexahr_company_holidays_v1') return json([]);
     if (url.pathname === '/rest/v1/leave_requests' && method === 'GET') return json(leaveRows);
     if (url.pathname === '/rest/v1/attendance_entries' ||
         url.pathname === '/rest/v1/employee_documents' ||
@@ -127,6 +129,19 @@ async function main() {
     await page.goto(pathToFileURL(appPath).href);
     assert.equal(await page.locator('#authgate').isVisible(), true, 'unauthenticated visitors must see the login gate');
     assert.equal(await page.locator('#authform').count(), 1);
+    await page.waitForFunction(() => typeof NexaCloudErrors?.friendly === 'function' && typeof pwFriendlyError === 'function');
+    const errorGuidance = await page.evaluate(() => ({
+      missingRpc: NexaCloudErrors.friendly({ code: 'PGRST202', message: 'Could not find the function in schema cache' }),
+      denied: NexaCloudErrors.friendly({ code: '42501', message: 'permission denied' }),
+      offline: NexaCloudErrors.friendly({ message: 'Failed to fetch' }),
+      missingTable: pwFriendlyError({ code: 'PGRST205', message: 'Could not find the table in schema cache' }),
+      missingHolidayTable: leavePolicyError({ code: 'PGRST205', message: 'Could not find the table in schema cache' }),
+    }));
+    assert.match(errorGuidance.missingRpc, /sinkronizuar|RPC_MISSING/i);
+    assert.match(errorGuidance.denied, /roli nuk ka leje|ACCESS_DENIED/i);
+    assert.match(errorGuidance.offline, /Nuk u lidhëm me cloud-in|NETWORK_ERROR/i);
+    assert.match(errorGuidance.missingTable, /Administratori duhet të kontrollojë migrimet/i);
+    assert.match(errorGuidance.missingHolidayTable, /Tabela e politikës së lejeve nuk është instaluar/i);
 
     await page.getByLabel('Email').fill(email);
     await page.getByLabel('Fjalëkalimi').fill('synthetic-password');
@@ -134,6 +149,21 @@ async function main() {
     await page.getByText('Kërkesat e mia për leje').waitFor({ timeout: 10000 });
     assert.equal(await page.locator('#authgate').isHidden(), true, 'authenticated portal must replace the login gate');
     assert.match(await page.locator('#pwBody').innerText(), /Test Employee/);
+    assert.equal(await page.evaluate(() => NexaWorkspace.isHr()), false, 'employee session must not be treated as HR');
+    await page.evaluate(() => nexaAccount());
+    const accountText = await page.locator('#dialog').innerText();
+    assert.doesNotMatch(accountText, /Kontrollo cloud-in|Regjistri i auditimit|Kalendar festash|Entitlement i lejes/,
+      'HR diagnostics, audit, and leave-policy controls must be hidden from employees');
+    await page.locator('#dialog .dialogtop .iconbtn').click();
+    await page.evaluate(() => nexaRunDiagnostics());
+    assert.match(await page.locator('#toast').innerText(), /vetëm për HR/i,
+      'a direct employee call must be stopped by the UI role guard');
+    assert.match(await page.locator('#pwBody').innerText(), /Balancë orientuese/,
+      'a configured entitlement should be displayed in the employee portal');
+    await page.evaluate(() => { pw.data.employee.annual_leave_entitlement_configured = false; pwView(); });
+    assert.match(await page.locator('#pwBody').innerText(), /—\s+Balancë orientuese/,
+      'an unconfirmed legacy entitlement value must not produce a balance');
+    await page.evaluate(() => { pw.data.employee.annual_leave_entitlement_configured = true; pwView(); });
 
     await page.getByRole('button', { name: /Kërko leje/ }).click();
     await page.locator('#pwForm select[name="kind"]').selectOption('vacation');

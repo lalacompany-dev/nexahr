@@ -60,6 +60,7 @@ async function main() {
   let employeeRows = [];
   let employeeInserts = 0;
   let workspaceSaves = 0;
+  let workspaceVersion = 1;
   page.on('pageerror', error => pageErrors.push(error.message));
 
   await page.route(`${projectOrigin}/**`, async route => {
@@ -82,13 +83,15 @@ async function main() {
     if (url.pathname === '/rest/v1/rpc/nexahr_workspace_load_v1') {
       return json({ payloads: { workspace: emptyWorkspace }, versions: { workspace: 1 } });
     }
-    if (url.pathname === '/rest/v1/rpc/nexahr_workspace_manifest_v1') return json({ workspace: 1 });
+    if (url.pathname === '/rest/v1/rpc/nexahr_workspace_manifest_v1') return json({ workspace: workspaceVersion });
     if (url.pathname === '/rest/v1/rpc/nexahr_workspace_save_v1') {
       workspaceSaves++;
       if (workspaceSaves === 1) return json({ code: 'XX000', message: 'synthetic cloud save failure' }, 500);
-      return json({ workspace: 2 });
+      workspaceVersion++;
+      return json({ workspace: workspaceVersion });
     }
 
+    if (url.pathname === '/rest/v1/employees' && method === 'HEAD') return route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'content-range': '0-0/0' }, body: '' });
     if (url.pathname === '/rest/v1/employees' && method === 'GET') return json(employeeRows);
     if (url.pathname === '/rest/v1/employees' && method === 'POST') {
       employeeInserts++;
@@ -104,6 +107,10 @@ async function main() {
       departmentRows = [...departmentRows, inserted];
       return json({ id: departmentId });
     }
+    if (url.pathname === '/rest/v1/nexahr_company_holidays_v1' || url.pathname === '/rest/v1/nexahr_audit_events_v1') {
+      return json({ code: 'PGRST205', message: `Could not find the table ${url.pathname} in the schema cache`, details: '', hint: '' }, 404);
+    }
+    if (url.pathname.startsWith('/storage/v1/object/list/')) return json([]);
     if (url.pathname === '/rest/v1/leave_requests' ||
         url.pathname === '/rest/v1/employee_documents' ||
         url.pathname === '/rest/v1/attendance_entries' ||
@@ -122,6 +129,26 @@ async function main() {
     await page.getByLabel('Fjalëkalimi').fill('synthetic-password');
     await page.getByRole('button', { name: /Hyr në llogari/ }).click();
     await page.getByRole('button', { name: /Drejtoria e Punonjësve/ }).waitFor({ timeout: 10000 });
+    assert.equal(await page.evaluate(() => NexaWorkspace.isHr()), true, 'HR profile must pass the client role gate');
+    await page.evaluate(() => nexaAccount());
+    assert.match(await page.locator('#dialog').innerText(), /Kontrollo cloud-in|Regjistri i auditimit|Kalendar festash/,
+      'HR account should expose diagnostics and audit/policy tools');
+    await page.locator('#dialog .dialogtop .iconbtn').click();
+    await page.evaluate(() => nexaRunDiagnostics());
+    const diagnostics = await page.locator('#dialog').innerText();
+    assert.match(diagnostics, /RPC e hapësirës së përbashkët[\s\S]*Gati/);
+    assert.match(diagnostics, /Leximi i punonjësve me rolin aktual[\s\S]*Gati/);
+    assert.match(diagnostics, /nuk dëshmon vetë izolimin e rreshtave nga RLS/i);
+    assert.match(diagnostics, /Kalendar festash i kompanisë[\s\S]*Tabela\/migrimi nuk është instaluar/);
+    assert.match(diagnostics, /Listimi i skedarëve workspace me sesionin aktual[\s\S]*Gati/);
+    assert.match(diagnostics, /listimi nuk provon privatësinë e bucket-it/i);
+    assert.match(diagnostics, /Regjistri i auditimit[\s\S]*Kontrollo/,
+      'diagnostics should show a safe, actionable result when the additive audit migration is absent');
+    await page.locator('#dialog .dialogtop .iconbtn').click();
+    await page.evaluate(() => nexaAuditLog());
+    assert.match(await page.locator('#nexaAuditRows').innerText(), /migrimin e auditimit/i,
+      'audit viewer should translate missing schema into Albanian guidance');
+    await page.locator('#dialog .dialogtop .iconbtn').click();
 
     await page.getByRole('button', { name: /Drejtoria e Punonjësve/ }).click();
     await page.getByRole('button', { name: /Shto punonjës/ }).click();
@@ -152,7 +179,39 @@ async function main() {
     assert.deepEqual(unexpectedRequests, []);
     assert.deepEqual(pageErrors, []);
 
-    console.log('PASS workspace save smoke: failed employee save keeps draft, retry avoids duplicate employee and opens profile only after success.');
+    await page.evaluate(() => { document.querySelector('#dialog').close(); route(lifecyclePage); });
+    await page.getByRole('button', { name: /Nis checklist/ }).click();
+    await page.locator('#lifecycleForm input[name="date"]').fill('2026-12-01');
+    await page.locator('#lifecycleForm input[name="owner"]').fill('owner@example.test');
+    await page.locator('#lifecycleForm button.primary').click();
+    await page.locator('#module table.records tbody tr').filter({ hasText: 'Hyrje / onboarding' }).waitFor({ timeout: 10000 });
+    assert.equal(await page.evaluate(() => lifecycleStore().length), 1);
+    assert.equal(await page.evaluate(() => lifecycleStore()[0].owner), 'owner@example.test');
+    assert.equal(await page.evaluate(() => lifecycleStore()[0].tasks[0].dueOn), '2026-12-01');
+
+    await page.evaluate(() => {
+      docs.push({ emp: 0, name: 'Dokument testues', cat: 'Certifikatë', expiry: lifecycleAddDays(today, 30) });
+      docs.push({ emp: 0, name: 'Dokument në kufirin 60-ditor', cat: 'Kontratë', expiry: lifecycleAddDays(today, 60) });
+      docs.push({ emp: 0, name: 'Dokument jashtë kufirit', cat: 'Kontratë', expiry: lifecycleAddDays(today, 61) });
+      lifecycleView();
+    });
+    const lifecycleText = await page.locator('#module').innerText();
+    assert.match(lifecycleText, /Dokument në kufirin 60-ditor/);
+    assert.doesNotMatch(lifecycleText, /Dokument jashtë kufirit/);
+    await page.locator('#module table.records tbody tr').filter({ hasText: 'Dokument testues' })
+      .getByRole('button', { name: /Planifiko ndjekje/ }).click();
+    await page.locator('#expiryFollowUpForm input[name="owner"]').fill('owner@example.test');
+    await page.locator('#expiryFollowUpForm input[name="action"]').fill('Kontrollo rinovimin');
+    await page.locator('#expiryFollowUpForm button.primary').click();
+    await page.getByRole('heading', { name: 'Ndjekjet e planifikuara' }).waitFor({ timeout: 10000 });
+    assert.equal(await page.evaluate(() => lifecycleData().expiryTasks.length), 1);
+    assert.equal(await page.evaluate(() => lifecycleData().expiryTasks[0].action), 'Kontrollo rinovimin');
+    await page.getByRole('button', { name: /Shëno të kryer/ }).click();
+    assert.equal(await page.evaluate(() => lifecycleData().expiryTasks[0].done), true);
+    assert.deepEqual(unexpectedRequests, []);
+    assert.deepEqual(pageErrors, []);
+
+    console.log('PASS workspace save and security smoke: failed-save retry, HR-only diagnostics, Albanian schema guidance, owner/deadline checklist and document-expiry follow-up.');
   } finally {
     await browser.close();
   }

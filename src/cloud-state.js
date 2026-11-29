@@ -57,6 +57,30 @@
     }
   }
 
+  function authErrorMessage(error) {
+    const code = String(error?.code || '');
+    const message = String(error?.message || '');
+    if (code === 'PGRST202' || /could not find the function/i.test(message)) {
+      return 'Hyrja u krye, por RPC-ja e NexaHR mungon ose nuk është e sinkronizuar. Rifresko faqen; nëse vazhdon, njofto administratorin (RPC_MISSING).';
+    }
+    if (code === '42501' || /permission denied|not allowed/i.test(message)) {
+      return 'Llogaria u identifikua, por roli nuk ka leje për këtë hapësirë. Kontakto administratorin (ACCESS_DENIED).';
+    }
+    if (/failed to fetch|network|timeout/i.test(message)) {
+      return 'Nuk u lidhëm me cloud-in. Kontrollo lidhjen e internetit dhe provo përsëri (NETWORK_ERROR).';
+    }
+    if (code === 'PGRST205' || code === '42P01' || /could not find the table|relation .* does not exist/i.test(message)) {
+      return 'Mungon një tabelë e skemës cloud. Administratori duhet të kontrollojë migrimet (SCHEMA_MISSING).';
+    }
+    if (code === 'PGRST204' || code === '42703' || /column .* does not exist/i.test(message)) {
+      return 'Mungon një kolonë e skemës cloud. Rifresko faqen; nëse vazhdon, njofto administratorin (COLUMN_MISSING).';
+    }
+    if (/schema cache/i.test(message)) {
+      return 'Skema cloud nuk është sinkronizuar ende. Rifresko faqen ose njofto administratorin (SCHEMA_NOT_SYNCED).';
+    }
+    return `Hapësira cloud nuk u ngarkua. Provo përsëri ose kontakto administratorin (${code || 'CLOUD_ERROR'}).`;
+  }
+
   function fillIdentity() {
     if (!cloudProfile) return;
     const name = cloudProfile.full_name || cloudProfile.email || 'Përdorues';
@@ -93,7 +117,10 @@
       start: row.start_date || new Date().toISOString().slice(0, 10),
       status: row.status || 'active',
       managerId: row.manager_id || null,
-      annualLeaveDays: Number(row.annual_leave_days ?? 0),
+      annualLeaveConfigured: row.annual_leave_entitlement_configured === true,
+      annualLeaveDays: row.annual_leave_entitlement_configured === true && row.annual_leave_days != null && Number.isFinite(Number(row.annual_leave_days))
+        ? Number(row.annual_leave_days)
+        : null,
       verifiedStart: false,
     };
   }
@@ -104,9 +131,22 @@
     return data || [];
   }
 
+  async function queryEmployeeRows(columns) {
+    const entitlementColumn = 'annual_leave_entitlement_configured';
+    try {
+      return await queryRows('employees', `${columns},${entitlementColumn}`);
+    } catch (error) {
+      const message = String(error?.message || '');
+      const missingOptionalColumn = ['42703', 'PGRST204'].includes(String(error?.code || '')) ||
+        new RegExp(`column .*${entitlementColumn}.* does not exist|${entitlementColumn}.*schema cache`, 'i').test(message);
+      if (!missingOptionalColumn) throw error;
+      return queryRows('employees', columns);
+    }
+  }
+
   async function readCoreData() {
     const [employeeRows, departmentRows, leaveRows, documentRows, applicationRows, openingRows, attendanceRows, payslipRows, announcementRows] = await Promise.all([
-      queryRows('employees', 'id,user_id,employee_code,first_name,last_name,work_email,job_title,department_id,manager_id,employment_type,status,location,phone,start_date,annual_leave_days,created_at'),
+      queryEmployeeRows('id,user_id,employee_code,first_name,last_name,work_email,job_title,department_id,manager_id,employment_type,status,location,phone,start_date,annual_leave_days,created_at'),
       queryRows('departments', 'id,name,description,color'),
       queryRows('leave_requests', 'id,employee_id,category,start_date,end_date,days,reason,status,reviewed_by,reviewed_at,created_at'),
       queryRows('employee_documents', 'id,employee_id,title,category,file_name,storage_path,expiry_date,created_at'),
@@ -332,9 +372,11 @@
       const meta = r[6] && typeof r[6] === 'object' ? r[6] : (r[6] = {});
       meta.id ||= crypto.randomUUID();
       if (!person?.dbId) return null;
-      const workdays = typeof range === 'function' && typeof weekday === 'function'
-        ? range(r[2], r[3]).filter(weekday).length
-        : Math.max(1, Math.ceil((Date.parse(r[3]) - Date.parse(r[2])) / 86400000) + 1);
+      const workdays = typeof nexaLeaveDays === 'function'
+        ? nexaLeaveDays(r[2], r[3])
+        : typeof range === 'function' && typeof weekday === 'function'
+          ? range(r[2], r[3]).filter(weekday).length
+          : Math.max(1, Math.ceil((Date.parse(r[3]) - Date.parse(r[2])) / 86400000) + 1);
       const statuses = { 'Në pritje': 'pending', 'Miratuar': 'approved', 'Refuzuar': 'rejected' };
       return {
         id: meta.id || crypto.randomUUID(),
@@ -353,7 +395,7 @@
   async function mergeCoreEmployees() {
     if (!isHr()) return false;
     const [employeeRows, departmentRows] = await Promise.all([
-      queryRows('employees', 'id,user_id,employee_code,first_name,last_name,work_email,job_title,department_id,manager_id,employment_type,status,location,phone,start_date,annual_leave_days,created_at'),
+      queryEmployeeRows('id,user_id,employee_code,first_name,last_name,work_email,job_title,department_id,manager_id,employment_type,status,location,phone,start_date,annual_leave_days,created_at'),
       queryRows('departments', 'id,name,description,color'),
     ]);
     const departments = new Map(departmentRows.map(d => [d.id, d]));
@@ -496,7 +538,7 @@
 
   async function syncCoreEmployees() {
     const [employeeRows, departmentRows] = await Promise.all([
-      queryRows('employees', 'id,user_id,employee_code,first_name,last_name,work_email,job_title,department_id,manager_id,employment_type,status,location,phone,start_date,annual_leave_days'),
+      queryEmployeeRows('id,user_id,employee_code,first_name,last_name,work_email,job_title,department_id,manager_id,employment_type,status,location,phone,start_date,annual_leave_days'),
       queryRows('departments', 'id,name'),
     ]);
     const byId = new Map(employeeRows.map(row => [row.id, row]));
@@ -544,7 +586,7 @@
         location: String(person.city || ''),
         phone: String(person.phone || ''),
         start_date: person.start || existing?.start_date || today,
-        annual_leave_days: Number(person.annualLeaveDays ?? existing?.annual_leave_days ?? 18),
+        annual_leave_days: person.annualLeaveDays != null ? Number(person.annualLeaveDays) : (existing?.annual_leave_days ?? undefined),
         user_id: person.userId !== undefined ? (person.userId || null) : (existing?.user_id || null),
       };
       let data, error;
@@ -726,6 +768,7 @@
       await window.NexaCloud.signOut().catch(() => {});
       return;
     }
+    if (typeof refreshLeaveCalendar === 'function') await refreshLeaveCalendar(true);
     if (isPortal()) {
       document.body.classList.add('authenticated', 'portal-only');
       document.querySelector('#authgate')?.setAttribute('hidden', '');
@@ -765,7 +808,7 @@
     } catch (error) {
       console.error('Nuk u ngarkua NexaHR.', error);
       document.body.classList.remove('authenticated', 'portal-only');
-      showAuth(`Hapësira cloud nuk u ngarkua. Kontrollo që skema e përbashkët të jetë aplikuar dhe hyr përsëri. ${error?.message || ''}`);
+      showAuth(authErrorMessage(error));
     }
   }
 
@@ -823,7 +866,7 @@
       await sessionProfile(data.session);
     } catch (profileError) {
       console.error('Hyrja u krye, por profili cloud dështoi.', profileError);
-      showAuth(`U identifikove, por NexaHR nuk mundi të ngarkojë profilin. ${profileError?.message || ''}`);
+      showAuth(authErrorMessage(profileError));
     }
   }
 
@@ -840,7 +883,7 @@
 
   function accountModal() {
     if (!cloudProfile) return;
-    modal(`<div class="wideform"><div class="cvsmall">LLOGARIA E AUTENTIKUAR</div><h2>${escText(cloudProfile.full_name || cloudProfile.email)}</h2>${row('Email', cloudProfile.email || '—', roleLabel(cloudProfile.role))}<p class="details-note">Rolet dhe lejet zbatohen nga databaza, jo vetëm nga ndërfaqja.</p>${cloudProfile.role === 'admin' ? '<button class="primary" type="button" onclick="nexaManageUsers()">Menaxho rolet</button>' : ''}<button class="outline" type="button" onclick="nexaLogout()">${I('log-out')} Dil nga NexaHR</button></div>`);
+    modal(`<div class="wideform"><div class="cvsmall">LLOGARIA E AUTENTIKUAR</div><h2>${escText(cloudProfile.full_name || cloudProfile.email)}</h2>${row('Email', cloudProfile.email || '—', roleLabel(cloudProfile.role))}<p class="details-note">Rolet dhe lejet zbatohen nga databaza, jo vetëm nga ndërfaqja.</p>${cloudProfile.role === 'admin' ? '<button class="primary" type="button" onclick="nexaManageUsers()">Menaxho rolet</button>' : ''}${isHr() ? '<button class="outline" type="button" onclick="nexaRunDiagnostics()">Kontrollo cloud-in</button><button class="outline" type="button" onclick="nexaAuditLog()">Regjistri i auditimit</button><button class="outline" type="button" onclick="leaveCalendarSettings()">Kalendar festash</button><button class="outline" type="button" onclick="leaveEntitlementSettings()">Entitlement i lejes</button>' : ''}<button class="outline" type="button" onclick="nexaLogout()">${I('log-out')} Dil nga NexaHR</button></div>`);
   }
 
   async function manageUsers() {
@@ -866,7 +909,7 @@
       box.innerHTML = users.map(user => `<div class="row"><div><strong>${escText(user.full_name || user.email)}</strong><small>${escText(user.email || '')}</small></div><label class="role-select">Roli<select aria-label="Roli për ${escText(user.email || user.id)}" onchange="nexaSetRole('${escText(user.id)}',this.value)">${['admin', 'hr', 'manager', 'employee'].map(role => `<option value="${role}" ${user.role === role ? 'selected' : ''}>${roleNames[role]}</option>`).join('')}</select></label><label class="role-select">Kartela<select aria-label="Kartela për ${escText(user.email || user.id)}" onchange="nexaLinkEmployee('${escText(user.id)}',this.value)">${employeeOptions(user)}</select></label></div>`).join('') || '<p>Nuk ka profile në sistem.</p>';
     } catch (error) {
       const box = document.querySelector('#roleRows');
-      if (box) box.textContent = `Përdoruesit nuk u ngarkuan: ${error.message || 'gabim serveri.'}`;
+      if (box) box.textContent = `Përdoruesit nuk u ngarkuan. ${authErrorMessage(error)}`;
     }
   }
 
@@ -877,7 +920,7 @@
       toast('Roli u përditësua në databazë.');
       await manageUsers();
     } catch (error) {
-      toast(`Roli nuk u ndryshua: ${error.message || 'gabim serveri.'}`);
+      toast(`Roli nuk u ndryshua. ${authErrorMessage(error)}`);
       await manageUsers();
     }
   }
@@ -891,7 +934,7 @@
       toast('Lidhja e llogarisë me kartelën u ruajt.');
       await manageUsers();
     } catch (error) {
-      toast(`Lidhja nuk u ruajt: ${error.message || 'gabim serveri.'}`);
+      toast(`Lidhja nuk u ruajt. ${authErrorMessage(error)}`);
       await manageUsers();
     }
   }
@@ -901,6 +944,7 @@
     startupDone = true;
     const form = document.querySelector('#authform');
     if (form) form.addEventListener('submit', signIn);
+    window.NexaCloudErrors = { friendly: authErrorMessage };
     window.NexaWorkspace = {
       get profile() { return cloudProfile; },
       get revision() { return version; },
@@ -933,7 +977,7 @@
     authSubscription = window.NexaCloud.onAuthStateChange((_event, session) => {
       Promise.resolve().then(() => sessionProfile(session)).catch(error => {
         console.error('Nuk u lexua sesioni NexaHR.', error);
-        showAuth(error?.message || 'Nuk u lexua sesioni. Hyr përsëri.');
+        showAuth(authErrorMessage(error));
       });
     });
     window.NexaCloud.getSession().then(session => sessionProfile(session)).catch(error => {
