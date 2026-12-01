@@ -1,0 +1,22 @@
+# Siguria e Sistemit të Flotës — §1.4 dhe §6
+# InfinityFree mbështet Options -Indexes dhe RedirectMatch; mos u mbështet vetëm te RewriteRule.
+
+Options -Indexes
+
+# Blloko qasjen direkte në dosjet e brendshme dhe sekrete
+RedirectMatch 403 ^/(.*/)?(core|templates|licence|mjete)(/|$)
+RedirectMatch 403 \.(pem|key|sql|lock)$
+RedirectMatch 403 ^/(.*/)?(config\.php|config-standalone\.php|saas-config\.php)$
+
+<IfModule mod_authz_core.c>
+    <FilesMatch "\.(pem|key|sql|lock)$">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+
+<IfModule !mod_authz_core.c>
+    <FilesMatch "\.(pem|key|sql|lock)$">
+        Order allow,deny
+        Deny from all
+    </FilesMatch>
+</IfModule>

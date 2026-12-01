@@ -1,0 +1,11 @@
+<?php
+/**
+ * app/ikona.php — Gjenerim ikone SVG për PWA
+ */
+declare(strict_types=1);
+header('Content-Type: image/svg+xml; charset=UTF-8');
+$size = max(32, min(512, (int)($_GET['s'] ?? 192)));
+echo '<svg xmlns="http://www.w3.org/2000/svg" width="' . $size . '" height="' . $size . '" viewBox="0 0 64 64">'
+    . '<rect width="64" height="64" rx="14" fill="#1e40af"/>'
+    . '<path d="M14 38h36l-4-12H18l-4 12zm4 8a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm28 0a4 4 0 1 1 0-8 4 4 0 0 1 0 8z" fill="#fff"/>'
+    . '</svg>';
