@@ -284,6 +284,7 @@
 
   function fillIdentity() {
     updateBackupNav();
+    window.nexaUpdateRestoreNav?.();
     if (!cloudProfile) return;
     const name = cloudProfile.full_name || cloudProfile.email || 'Përdorues';
     const email = cloudProfile.email || '';
@@ -1022,6 +1023,7 @@
       sessionLoadPromise = null;
       cloudProfile = null;
       updateBackupNav();
+      window.nexaUpdateRestoreNav?.();
       removeChannels();
       showAuth();
       return;
@@ -1078,6 +1080,7 @@
     removeChannels();
     cloudProfile = null;
     updateBackupNav();
+    window.nexaUpdateRestoreNav?.();
     handledUser = '';
     version = 0;
     document.body.classList.remove('authenticated', 'portal-only');
