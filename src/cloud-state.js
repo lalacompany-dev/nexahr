@@ -105,6 +105,183 @@
   window.nexaServerBackup=()=>openServerBackup(true);
   window.nexaBackupStatus=()=>openServerBackup(false);
 
+  // NexaHR: krijimi i llogarive nga administratori. Dërgohet vetëm sesioni i tij, jo kredencialet e serverit.
+  const inviteEndpoint = 'https://nwnnvsodfyviegoymazi.supabase.co/functions/v1/nexahr-admin-invite';
+  const inviteErrors = {
+    login: 'Sesioni mbaroi. Hyr përsëri si administrator.',
+    admin: 'Vetëm administratori mund të krijojë llogari.',
+    identity: 'Sesioni i administratorit nuk u njoh. Rifresko faqen dhe provo përsëri.',
+    role: 'Zgjidh një rol të vlefshëm.',
+    email: 'Shkruaj një email të vlefshëm pune.',
+    card: 'Kartela e punonjësit nuk u lexua. Rifresko listën dhe provo përsëri.',
+    linked: 'Ky punonjës ka tashmë një llogari. Roli ndryshohet nga lista e përdoruesve.',
+    email_taken: 'Ky email është i regjistruar në një kartelë tjetër. Zgjidh një email tjetër.',
+    exists: 'Kjo llogari ekziston dhe është aktive. Përdor "Lidhje rivendosjeje" nëse i duhet fjalëkalim i ri.',
+    nouser: 'Nuk u gjet llogari me këtë email.',
+    auth: 'Shërbimi i llogarive nuk e pranoi kërkesën. Provo përsëri.',
+    list: 'Lista e ftesave nuk u lexua. Provo përsëri.',
+    setup: 'Shërbimi i ftesave nuk është gati. Njofto administratorin e sistemit.',
+  };
+  let inviteEmployees = [];
+  let passwordPromptDone = '';
+  let passwordGuard = null;
+  const inviteClock = (value) => value ? new Intl.DateTimeFormat('sq-AL', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Tirane' }).format(new Date(value)) : '';
+  async function inviteCall(payload) {
+    const jwt = await window.NexaCloud.getAccessToken();
+    if (!jwt) throw new Error(inviteErrors.login);
+    const res = await fetch(inviteEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwt },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(inviteErrors[data.error] || 'Kërkesa nuk u konfirmua. Provo përsëri.');
+    return data;
+  }
+  function showInviteLink(link, expiresAt, title, note) {
+    const box = document.querySelector('#nx-inv-result');
+    if (!box) return;
+    box.hidden = false;
+    box.innerHTML = `<p><strong>${escText(title)}</strong></p><label>Lidhja njëpërdorimëshe<textarea id="nx-inv-link" rows="3" readonly>${escText(link)}</textarea></label><div class="row"><button class="primary" type="button" onclick="nexaInviteCopy()">Kopjo lidhjen</button><button class="outline" type="button" onclick="nexaManageUsers()">Mbyll</button></div><p class="details-note">${escText(note)} Skadon më ${escText(inviteClock(expiresAt))}, pra rreth 1 orë.</p>`;
+  }
+  function invitePick(employeeId) {
+    const employee = inviteEmployees.find(item => item.id === employeeId);
+    const email = document.querySelector('#nx-inv-email');
+    const name = document.querySelector('#nx-inv-name');
+    if (!email || !name) return;
+    email.value = employee ? (employee.work_email || '') : '';
+    name.value = employee ? `${employee.first_name || ''} ${employee.last_name || ''}`.trim() : '';
+  }
+  async function createAccount(preselect) {
+    if (cloudProfile?.role !== 'admin') return toast('Vetëm administratori mund të krijojë llogari.');
+    modal(`<div class="wideform"><div class="cvsmall">LLOGARI E RE</div><h2>Krijo llogari</h2><label>Kartela e punonjësit<select id="nx-inv-employee" aria-label="Kartela e punonjësit" onchange="nexaInvitePick(this.value)">Duke ngarkuar…</select></label><label>Emaili i hyrjes<input id="nx-inv-email" type="email" autocomplete="off" placeholder="emer.mbiemer@kompani.al"></label><label>Emri i plotë<input id="nx-inv-name" type="text" autocomplete="off"></label><label>Roli<select id="nx-inv-role" aria-label="Roli i llogarisë">${['employee', 'manager', 'hr', 'admin'].map(role => `<option value="${role}">${roleNames[role]}</option>`).join('')}</select></label><p id="nx-inv-message" class="details-note" role="status" aria-live="polite">Duke ngarkuar kartelat…</p><div class="row"><button class="primary" type="button" id="nx-inv-send" onclick="nexaInviteSend()">Gjenero ftesën</button><button class="outline" type="button" onclick="nexaManageUsers()">Kthehu te rolet</button></div><div id="nx-inv-result" hidden></div><p class="details-note">Nëse ndryshon emailin, kartela përditësohet me emailin e ri që llogaria të lidhet me të. Mos cakto rol HR ose administrator pa autorizim.</p></div>`);
+    const say = text => { const el = document.querySelector('#nx-inv-message'); if (el) el.textContent = text; };
+    try {
+      const { data, error } = await client.from('employees').select('id,user_id,employee_code,first_name,last_name,work_email').order('employee_code');
+      if (error) throw error;
+      inviteEmployees = data || [];
+      const box = document.querySelector('#nx-inv-employee');
+      if (!box) return;
+      box.innerHTML = '<option value="">Pa kartelë (vetëm email)</option>' + inviteEmployees.map(employee => {
+        const label = `${employee.employee_code || employee.id} · ${((employee.first_name || '') + ' ' + (employee.last_name || '')).trim()}`;
+        return `<option value="${escText(employee.id)}" ${employee.id === preselect ? 'selected' : ''} ${employee.user_id ? 'disabled' : ''}>${escText(label)}${employee.user_id ? ' · ka llogari' : ''}</option>`;
+      }).join('');
+      invitePick(box.value);
+      say('Zgjidh kartelën, kontrollo emailin dhe rolin, pastaj gjenero ftesën.');
+    } catch (error) { say(authErrorMessage(error)); }
+  }
+  async function inviteSend() {
+    if (cloudProfile?.role !== 'admin') return toast('Vetëm administratori mund të krijojë llogari.');
+    const employee = document.querySelector('#nx-inv-employee')?.value || '';
+    const email = (document.querySelector('#nx-inv-email')?.value || '').trim();
+    const name = (document.querySelector('#nx-inv-name')?.value || '').trim();
+    const role = document.querySelector('#nx-inv-role')?.value || 'employee';
+    const say = text => { const el = document.querySelector('#nx-inv-message'); if (el) el.textContent = text; };
+    if (!email) return say('Shkruaj emailin e punës.');
+    const button = document.querySelector('#nx-inv-send');
+    if (button) { button.disabled = true; button.textContent = 'Po gjenerohet…'; }
+    say('Po krijohet llogaria dhe po gjenerohet lidhja njëpërdorimëshe…');
+    try {
+      const data = await inviteCall({ action: 'create', employee_id: employee || undefined, email, full_name: name, role });
+      say('Ftesa u gjenerua. Kopjoje dhe dërgoja vetëm këtij punonjësi.');
+      showInviteLink(data.link, data.expires_at, `Llogaria u krijua për ${data.email} me rolin ${roleNames[data.role] || data.role}.`, 'Punonjësi e hap lidhjen dhe vendos vetë fjalëkalimin; ti nuk e di dhe nuk e zgjedh atë.');
+      await refreshWorkspace(true);
+      if (typeof rerenderCurrent === 'function') rerenderCurrent();
+    } catch (error) {
+      say(error.name === 'TimeoutError' ? 'Përgjigjja vonoi. Kontrollo listën e ftesave para se të gjenerosh një tjetër.' : error.message);
+    } finally {
+      const done = document.querySelector('#nx-inv-send');
+      if (done) { done.disabled = false; done.textContent = 'Gjenero ftesën'; }
+    }
+  }
+  async function inviteCopy() {
+    const field = document.querySelector('#nx-inv-link');
+    if (!field) return;
+    if (field.focus) field.focus();
+    if (field.select) field.select();
+    try { await navigator.clipboard.writeText(field.value); return toast('Lidhja u kopjua.'); } catch (error) { /* vazhdo me mënyrën rezervë */ }
+    try { document.execCommand('copy'); toast('Lidhja u kopjua.'); } catch (error) { toast('Kopjoje lidhjen manualisht nga kutia.'); }
+  }
+  async function invitePanel() {
+    if (cloudProfile?.role !== 'admin') return toast('Vetëm administratori mund të shohë ftesat.');
+    modal('<div class="wideform"><div class="cvsmall">FTESAT DHE LIDHJET</div><h2>Llogaritë e krijuara</h2><div id="nx-inv-rows" class="limitedlist">Duke ngarkuar…</div><div class="row"><button class="primary" type="button" onclick="nexaCreateAccount()">Krijo llogari</button><button class="outline" type="button" onclick="nexaManageUsers()">Kthehu te rolet</button></div><div id="nx-inv-result" hidden></div><p class="details-note">Çdo lidhje përdoret një herë dhe skadon në rreth 1 orë. Regjistri tregon kush e krijoi dhe kur.</p></div>');
+    const box = document.querySelector('#nx-inv-rows');
+    try {
+      const { invites } = await inviteCall({ action: 'list' });
+      if (!box) return;
+      box.innerHTML = (invites || []).map(row => {
+        const state = row.kind === 'recovery' ? 'Lidhje rivendosjeje' : row.activated ? 'Aktive · fjalëkalimi i vendosur' : row.accepted ? 'E hapur · pret fjalëkalimin' : row.expired ? 'Skaduar' : 'Në pritje të hapjes';
+        const action = (row.activated || row.accepted)
+          ? `<button class="outline" type="button" onclick="nexaRecoverLink('${escText(row.email)}')">Lidhje rivendosjeje</button>`
+          : `<button class="outline" type="button" onclick="nexaInviteAgain('${escText(row.employee_id || '')}','${escText(row.email)}','${escText(row.role)}','${escText(row.full_name || '')}')">Gjenero përsëri</button>`;
+        return `<div class="row"><div><strong>${escText(row.full_name || row.email)}</strong><small>${escText(row.email)} · ${escText(row.kind === 'recovery' ? 'rivendosje' : (roleNames[row.role] || row.role))}${row.employee_code ? ' · ' + escText(row.employee_code) : ''} · ${escText(inviteClock(row.created_at))}</small></div><span>${escText(state)}</span>${action}</div>`;
+      }).join('') || '<p>Nuk ka ftesa të regjistruara ende.</p>';
+    } catch (error) { if (box) box.textContent = error.message || authErrorMessage(error); }
+  }
+  async function inviteAgain(employeeId, email, role, name) {
+    await createAccount(employeeId || '');
+    const set = (selector, value) => { const el = document.querySelector(selector); if (el && value) el.value = value; };
+    set('#nx-inv-email', email);
+    set('#nx-inv-role', role);
+    set('#nx-inv-name', name);
+    const say = document.querySelector('#nx-inv-message');
+    if (say) say.textContent = 'Të dhënat u plotësuan. Shtyp "Gjenero ftesën" për një lidhje të re.';
+  }
+  async function recoverLink(email) {
+    if (cloudProfile?.role !== 'admin') return toast('Vetëm administratori mund të gjenerojë lidhje rivendosjeje.');
+    modal(`<div class="wideform"><div class="cvsmall">RIVENDOSJE FJALËKALIMI</div><h2>${escText(email)}</h2><p id="nx-inv-message" role="status" aria-live="polite">Po gjenerohet lidhja…</p><div id="nx-inv-result" hidden></div><div class="row"><button class="outline" type="button" onclick="nexaInvitePanel()">Kthehu te ftesat</button></div></div>`);
+    const say = text => { const el = document.querySelector('#nx-inv-message'); if (el) el.textContent = text; };
+    try {
+      const data = await inviteCall({ action: 'recover', email });
+      say('Lidhja u gjenerua. Dërgoja vetëm këtij përdoruesi.');
+      showInviteLink(data.link, data.expires_at, 'Lidhje për vendosjen e fjalëkalimit të ri.', 'Kush e hap këtë lidhje vendos një fjalëkalim të ri për llogarinë.');
+    } catch (error) { say(error.name === 'TimeoutError' ? 'Përgjigjja vonoi. Provo përsëri.' : error.message); }
+  }
+  async function ensureOwnPassword() {
+    const user = cloudProfile?.id;
+    if (!user || passwordPromptDone === user) return;
+    let needs = false;
+    try { needs = await window.NexaCloud.rpc('nexahr_account_needs_password_v1') === true; } catch (error) { return; }
+    if (!needs) { passwordPromptDone = user; return; }
+    const dialog = document.querySelector('#dialog');
+    const keepOpen = event => { event.preventDefault(); event.stopPropagation(); };
+    const previousClick = dialog ? dialog.onclick : null;
+    if (dialog) { dialog.onclick = () => {}; dialog.addEventListener('cancel', keepOpen); }
+    passwordGuard = { dialog, keepOpen, previousClick };
+    modal('<div class="wideform"><div class="cvsmall">HAPJA E PARË</div><h2>Vendos fjalëkalimin tënd</h2><p>Llogaria u hap me një lidhje njëpërdorimëshe. Zgjidh një fjalëkalim që do ta përdorësh për të hyrë në NexaHR. Administratori nuk e di këtë fjalëkalim.</p><label>Fjalëkalimi i ri<input id="nx-pass-1" type="password" autocomplete="new-password" minlength="8"></label><label>Përsërite<input id="nx-pass-2" type="password" autocomplete="new-password" minlength="8"></label><p id="nx-pass-message" class="details-note" role="status" aria-live="polite">Të paktën 8 shenja, pa hapësira.</p><button class="primary" type="button" id="nx-pass-send" onclick="nexaPasswordSave()">Ruaj fjalëkalimin</button></div>');
+    if (dialog) dialog.addEventListener('cancel', keepOpen);
+  }
+  async function passwordSave() {
+    const first = document.querySelector('#nx-pass-1')?.value || '';
+    const second = document.querySelector('#nx-pass-2')?.value || '';
+    const say = text => { const el = document.querySelector('#nx-pass-message'); if (el) el.textContent = text; };
+    if (first.length < 8) return say('Fjalëkalimi duhet të ketë të paktën 8 shenja.');
+    if (/\s/.test(first)) return say('Fjalëkalimi nuk mund të përmbajë hapësira.');
+    if (first !== second) return say('Dy fjalëkalimet nuk përputhen.');
+    const button = document.querySelector('#nx-pass-send');
+    if (button) { button.disabled = true; button.textContent = 'Po ruhet…'; }
+    say('Po ruhet fjalëkalimi…');
+    try {
+      const { error } = await client.auth.updateUser({ password: first });
+      if (error) throw error;
+      passwordPromptDone = cloudProfile?.id || '';
+      const guard = passwordGuard;
+      passwordGuard = null;
+      if (guard?.dialog) {
+        guard.dialog.removeEventListener('cancel', guard.keepOpen);
+        guard.dialog.onclick = guard.previousClick || null;
+        guard.dialog.close();
+      }
+      toast('Fjalëkalimi u ruajt. Tani mund të hysh me email dhe fjalëkalim.');
+    } catch (error) {
+      say(authErrorMessage(error));
+      const again = document.querySelector('#nx-pass-send');
+      if (again) { again.disabled = false; again.textContent = 'Ruaj fjalëkalimin'; }
+    }
+  }
+
   function fillIdentity() {
     updateBackupNav();
     if (!cloudProfile) return;
@@ -858,6 +1035,7 @@
       if (error) throw error;
       if (!data) throw new Error('Profili i llogarisë nuk u gjet. Kontakto administratorin.');
       await showWorkspace(session, data);
+      await ensureOwnPassword();
     })();
     try {
       await sessionLoadPromise;
@@ -915,7 +1093,7 @@
 
   async function manageUsers() {
     if (cloudProfile?.role !== 'admin') return toast('Vetëm administratori mund të ndryshojë rolet.');
-    modal('<div class="wideform"><div class="cvsmall">KONTROLLI I QASJES</div><h2>Përdoruesit dhe rolet</h2><p>Llogaritë e reja krijohen në Supabase Auth. Këtu caktohet roli i profilit.</p><div id="roleRows" class="limitedlist">Duke ngarkuar…</div><p class="details-note">Mos cakto rolin HR ose administrator pa autorizim nga organizata.</p></div>');
+    modal('<div class="wideform"><div class="cvsmall">KONTROLLI I QASJES</div><h2>Përdoruesit dhe rolet</h2><p>Llogaritë e reja krijohen këtu; roli caktohet për secilin përdorues.</p><div class="row"><button class="primary" type="button" onclick="nexaCreateAccount()">Krijo llogari</button><button class="outline" type="button" onclick="nexaInvitePanel()">Ftesat dhe lidhjet</button></div><div id="roleRows" class="limitedlist">Duke ngarkuar…</div><p class="details-note">Mos cakto rolin HR ose administrator pa autorizim nga organizata.</p></div>');
     try {
       const [users, employeeResult] = await Promise.all([
         window.NexaCloud.rpc('nexahr_admin_list_profiles_v1'),
@@ -986,6 +1164,14 @@
     window.nexaLogout = logout;
     window.nexaAccount = accountModal;
     window.nexaManageUsers = manageUsers;
+    window.nexaCreateAccount = createAccount;
+    window.nexaInvitePick = invitePick;
+    window.nexaInviteSend = inviteSend;
+    window.nexaInviteCopy = inviteCopy;
+    window.nexaInvitePanel = invitePanel;
+    window.nexaInviteAgain = inviteAgain;
+    window.nexaRecoverLink = recoverLink;
+    window.nexaPasswordSave = passwordSave;
     window.nexaSetRole = setRole;
     window.nexaLinkEmployee = linkEmployee;
     window.nexaBoot = init;
