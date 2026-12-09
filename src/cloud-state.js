@@ -81,7 +81,32 @@
     return `Hapësira cloud nuk u ngarkua. Provo përsëri ose kontakto administratorin (${code || 'CLOUD_ERROR'}).`;
   }
 
+  // NexaHR server backup. Only the authenticated user JWT goes to Nexa.
+  const backupEndpoint = 'https://nwnnvsodfyviegoymazi.supabase.co/functions/v1/nexahr-backup-control';
+  let backupBusy = false, backupGeneration = 0;
+  function updateBackupNav(){
+    let node=document.getElementById('nexa-backup-nav');
+    if(cloudProfile?.role!=='admin'){node?.remove();return;}
+    if(!node){node=document.createElement('button');node.id='nexa-backup-nav';node.type='button';node.className='navitem';node.innerHTML=I('database')+' Bëj backup tani';node.onclick=()=>openServerBackup(true);document.querySelector('#sidebar .sidebottom')?.prepend(node);}
+  }
+  async function openServerBackup(start=true){
+    if(cloudProfile?.role!=='admin'||backupBusy)return;
+    const profileId=cloudProfile.id, generation=++backupGeneration;
+    if(start)backupBusy=true;
+    modal(`<div class="wideform"><div class="cvsmall">NEXAHR · KOPJE REZERVË</div><h2>Backup në server</h2><p id="nx-backup-message" role="status" aria-live="polite">${start?'Po dërgohet kërkesa…':'Po lexohet gjendja…'}</p><p class="details-note">Ruhet në Cloudflare R2. Pasi pranohet kërkesa, mund ta mbyllësh faqen.</p><button type="button" class="outline" onclick="nexaBackupStatus()">Rifresko gjendjen</button></div>`);
+    const el=document.getElementById('nx-backup-message');
+    const current=()=>generation===backupGeneration && el?.isConnected && el.closest('dialog')?.open!==false && cloudProfile?.id===profileId;
+    const say=text=>{if(current())el.textContent=text};
+    const request=async(action,id)=>{const jwt=await window.NexaCloud.getAccessToken();if(!jwt)throw Error('Hyr përsëri si administrator.');const res=await fetch(backupEndpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+jwt},body:JSON.stringify({action,...(id?{id}:{})}),cache:'no-store',signal:AbortSignal.timeout(25000)});const v=await res.json();if(!res.ok)throw Error(({setup:'Butoni pret aktivizimin e lidhjes me serverin e backup-it.',admin:'Vetëm administratori mund ta përdorë.',login:'Sesioni mbaroi. Hyr përsëri.',github:'Nuk u lexua workflow i backup-it. Kontrollo lejen e serverit.',dispatch:'Serveri i ekzekutimit nuk e pranoi kërkesën.',cooldown:'U bë një kërkesë së fundmi. Rifresko gjendjen; mos e nis dy herë.'})[v.error]||'Nuk u konfirmua gjendja. Rifresko pa nisur një kopje tjetër.');return v};
+    const show=run=>{if(!run){say('Nuk u gjet ende ndonjë kopje e nisur manualisht.');return false}const prefix='Kopja #'+run.id+' · ';if(run.status==='completed'){say(prefix+(run.conclusion==='success'?'Përfundoi me sukses.':run.conclusion==='cancelled'?'U anulua.':'Nuk përfundoi me sukses. Kontrollo njoftimin e administratorit.'));return false}say(prefix+(run.status==='in_progress'?'Po kryhet në server…':'Në pritje të serverit…'));return true};
+    try{let v=await request(start?'start':'status');if(start)backupBusy=false;if(v.accepted&&!v.run){say('Kërkesa u pranua. Gjendja e ekzekutimit ende nuk është konfirmuar.');return}let r=v.run;for(let i=0;current()&&show(r)&&i<240;i++){await new Promise(done=>setTimeout(done,15000));if(!current())return;v=await request('status',r.id);r=v.run;}}
+    catch(e){say(e.name==='TimeoutError'?'Përgjigjja vonoi. Rifresko gjendjen para se të provosh përsëri.':e.message)}finally{if(start)backupBusy=false}
+  }
+  window.nexaServerBackup=()=>openServerBackup(true);
+  window.nexaBackupStatus=()=>openServerBackup(false);
+
   function fillIdentity() {
+    updateBackupNav();
     if (!cloudProfile) return;
     const name = cloudProfile.full_name || cloudProfile.email || 'Përdorues';
     const email = cloudProfile.email || '';
@@ -819,6 +844,7 @@
       sessionLoadUser = '';
       sessionLoadPromise = null;
       cloudProfile = null;
+      updateBackupNav();
       removeChannels();
       showAuth();
       return;
@@ -873,6 +899,7 @@
   async function logout() {
     removeChannels();
     cloudProfile = null;
+    updateBackupNav();
     handledUser = '';
     version = 0;
     document.body.classList.remove('authenticated', 'portal-only');
@@ -883,7 +910,7 @@
 
   function accountModal() {
     if (!cloudProfile) return;
-    modal(`<div class="wideform"><div class="cvsmall">LLOGARIA E AUTENTIKUAR</div><h2>${escText(cloudProfile.full_name || cloudProfile.email)}</h2>${row('Email', cloudProfile.email || '—', roleLabel(cloudProfile.role))}<p class="details-note">Rolet dhe lejet zbatohen nga databaza, jo vetëm nga ndërfaqja.</p>${cloudProfile.role === 'admin' ? '<button class="primary" type="button" onclick="nexaManageUsers()">Menaxho rolet</button>' : ''}${isHr() ? '<button class="outline" type="button" onclick="nexaRunDiagnostics()">Kontrollo cloud-in</button><button class="outline" type="button" onclick="nexaAuditLog()">Regjistri i auditimit</button><button class="outline" type="button" onclick="leaveCalendarSettings()">Kalendar festash</button><button class="outline" type="button" onclick="leaveEntitlementSettings()">Entitlement i lejes</button>' : ''}<button class="outline" type="button" onclick="nexaLogout()">${I('log-out')} Dil nga NexaHR</button></div>`);
+    modal(`<div class="wideform"><div class="cvsmall">LLOGARIA E AUTENTIKUAR</div><h2>${escText(cloudProfile.full_name || cloudProfile.email)}</h2>${row('Email', cloudProfile.email || '—', roleLabel(cloudProfile.role))}<p class="details-note">Rolet dhe lejet zbatohen nga databaza, jo vetëm nga ndërfaqja.</p>${cloudProfile.role === 'admin' ? '<button class="primary" type="button" onclick="nexaManageUsers()">Menaxho rolet</button><button class="primary" type="button" onclick="nexaServerBackup()">Bëj backup tani</button><button class="outline" type="button" onclick="nexaBackupStatus()">Gjendja e backup-it manual</button>' : ''}${isHr() ? '<button class="outline" type="button" onclick="nexaRunDiagnostics()">Kontrollo cloud-in</button><button class="outline" type="button" onclick="nexaAuditLog()">Regjistri i auditimit</button><button class="outline" type="button" onclick="leaveCalendarSettings()">Kalendar festash</button><button class="outline" type="button" onclick="leaveEntitlementSettings()">Entitlement i lejes</button>' : ''}<button class="outline" type="button" onclick="nexaLogout()">${I('log-out')} Dil nga NexaHR</button></div>`);
   }
 
   async function manageUsers() {
