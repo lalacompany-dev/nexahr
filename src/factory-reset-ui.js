@@ -62,17 +62,12 @@
       .nx-factory-reset{max-width:780px}
       .nx-factory-reset label{display:block!important;margin:0 0 14px!important;font-size:14px!important;font-weight:600!important;color:#273550!important}
       .nx-factory-reset input[type=text]{display:block!important;box-sizing:border-box!important;width:100%!important;min-height:46px!important;margin:7px 0 0!important;padding:10px 12px!important;border:1px solid #cbd5e1!important;border-radius:9px!important;background:#fff!important;color:#17243a!important;font:inherit!important;font-weight:400!important}
-      .nx-factory-reset .nx-lead{margin:0 0 14px!important;color:#65748e!important}
-      .nx-factory-reset .nx-summary{display:grid;gap:8px;margin:14px 0;padding:13px 15px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;color:#3c4c65}
-      .nx-factory-reset .nx-summary-line{margin:0!important;line-height:1.45}
-      .nx-factory-reset .nx-summary-line strong{display:inline-block;min-width:68px;color:#1e2b42}
-      .nx-factory-reset .nx-irreversible{margin:10px 0 16px!important;color:#65748e!important;font-size:13px!important;line-height:1.45}
-      .nx-factory-reset .nx-steps{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:15px 0 10px}
+      .nx-factory-reset .nx-steps{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
       .nx-factory-reset .nx-step{padding:8px 10px;border:1px solid #e2e8f0;border-radius:999px;background:#f8fafc;color:#69778e;text-align:center;font-size:13px;font-weight:700}
       .nx-factory-reset .nx-step.is-current{border-color:#b8c8eb;background:#eef3ff;color:#284b91}
       .nx-factory-reset .nx-step.is-done{border-color:#b9dfc5;background:#effaf2;color:#25623a}
       .nx-factory-reset .nx-status{margin:10px 0 8px!important;color:#33445e!important;min-height:22px}
-      .nx-factory-reset .nx-result{margin:8px 0 12px!important;padding:10px 12px;border:1px solid #cfe5d5;border-radius:9px;background:#f3faf5;color:#245738}
+      .nx-factory-reset .nx-result{margin:8px 0 12px!important;padding:9px 11px;border:1px solid #cfe5d5;border-radius:9px;background:#f3faf5;color:#245738}
       .nx-factory-reset .nx-check{display:flex!important;align-items:flex-start;gap:10px;margin:14px 0!important;line-height:1.45}
       .nx-factory-reset .nx-check input{flex:0 0 auto;width:18px;height:18px;margin:2px 0 0!important}
       .nx-factory-reset .nx-phrase{margin-top:10px!important}
@@ -81,31 +76,25 @@
       .nx-factory-reset button:disabled{opacity:.55;cursor:not-allowed}
       .nx-factory-reset .nx-danger{background:#a92c27!important;border-color:#a92c27!important;color:#fff!important}
       .nx-factory-reset .nx-refresh{font-size:13px!important}
-      @media(max-width:520px){.nx-factory-reset .nx-steps{grid-template-columns:1fr}.nx-factory-reset .nx-summary-line strong{min-width:62px}}
+      @media(max-width:520px){.nx-factory-reset .nx-steps{grid-template-columns:1fr}}
     </style>
     <div class="wideform nx-factory-reset">
       <div class="cvsmall">NEXAHR · ADMIN</div>
       <h2>Reset NexaHR</h2>
-      <p class="nx-lead">Pastro të dhënat e punës, ruaj hyrjen e adminit.</p>
-      <div class="nx-summary" aria-label="Çfarë fshihet dhe çfarë ruhet">
-        <p class="nx-summary-line"><strong>Fshihen</strong> të dhënat HR/workspace, ftesat, komentet dhe skedarët në të dy bucket-at Storage.</p>
-        <p class="nx-summary-line"><strong>Ruhen</strong> profilet admin, cilësimet dhe llogaritë Auth. Manageri mbetet pa profil NexaHR, ndaj nuk hyn dot.</p>
-      </div>
-      <p class="nx-irreversible"><strong>Fshirja është e përhershme.</strong> Së pari krijohet backup; asgjë nuk fshihet gjatë këtij hapi.</p>
       <div class="nx-steps" aria-label="Dy hapa">
         <span id="nx-reset-step-backup" class="nx-step is-current">1 · Backup</span>
         <span id="nx-reset-step-confirm" class="nx-step">2 · Konfirmo resetin</span>
       </div>
-      <p id="nx-reset-message" class="nx-status" role="status" aria-live="polite">Hapi 1 nga 2: krijo backup-in e ri.</p>
+      <p id="nx-reset-message" class="nx-status" role="status" aria-live="polite">Hapi 1 nga 2: krijo backup-in.</p>
       <p id="nx-reset-backup-result" class="nx-result" hidden></p>
       <div class="row">
-        <button class="primary" id="nx-reset-backup" type="button">Krijo backup dhe vazhdo</button>
+        <button class="primary" id="nx-reset-backup" type="button">1. Krijo backup</button>
         <button class="outline nx-refresh" id="nx-reset-refresh" type="button">Kontrollo statusin</button>
       </div>
       <div id="nx-reset-final" hidden>
-        <label class="nx-check"><input id="nx-reset-understood" type="checkbox"> E kuptoj: të dhënat HR/workspace dhe skedarët fshihen; admini mbetet me qasje, ndërsa manageri jo.</label>
+        <label class="nx-check"><input id="nx-reset-understood" type="checkbox"> Konfirmoj: të dhënat HR/workspace, ftesat dhe skedarët fshihen. Pas resetit vetëm admini hyn.</label>
         <label class="nx-phrase" for="nx-reset-confirm">Shkruaj frazën <code>${PHRASE}</code><input id="nx-reset-confirm" type="text" autocomplete="off" spellcheck="false"></label>
-        <div class="row"><button class="primary nx-danger" id="nx-reset-start" type="button" disabled>Fshi të dhënat tani</button></div>
+        <div class="row"><button class="primary nx-danger" id="nx-reset-start" type="button" disabled>2. Fshi të dhënat</button></div>
       </div>
     </div>`);
 
